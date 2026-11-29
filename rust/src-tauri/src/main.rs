@@ -13,7 +13,7 @@
 //! so projects and approvals survive restarts (grants are data the
 //! user chose; nothing here widens them).
 
-use cos_core::{Access, CapabilitySet, Chat, FolderGrant, Project, Store};
+use cos_core::{Access, CapabilitySet, Chat, FolderGrant, Project, Store, Worker, WorkerPool};
 use cos_mcp::ToolServer;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -24,6 +24,7 @@ struct AppState {
     store: Mutex<Store>,
     caps: Mutex<CapabilitySet>,
     data_dir: Mutex<PathBuf>,
+    workers: Mutex<WorkerPool>,
 }
 
 impl Default for AppState {
@@ -32,6 +33,7 @@ impl Default for AppState {
             store: Mutex::new(Store::new()),
             caps: Mutex::new(CapabilitySet::new()),
             data_dir: Mutex::new(PathBuf::new()),
+            workers: Mutex::new(WorkerPool::default()),
         }
     }
 }
@@ -203,6 +205,54 @@ fn call_tool(state: State<'_, AppState>, name: String, arguments: serde_json::Va
     server.handle_line(&request.to_string())
 }
 
+#[tauri::command]
+fn list_workers(state: State<'_, AppState>) -> Vec<Worker> {
+    state
+        .workers
+        .lock()
+        .map(|p| p.workers.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn add_worker(
+    state: State<'_, AppState>,
+    name: String,
+    brief: String,
+    commands: Vec<String>,
+) -> Vec<Worker> {
+    if let Ok(mut pool) = state.workers.lock() {
+        let mut worker = Worker::new(format!("w-{}", pool.workers.len() + 1), name, brief);
+        worker.commands = commands;
+        pool.add(worker);
+        return pool.workers.clone();
+    }
+    Vec::new()
+}
+
+/// Run all queued workers in `cwd` (which must hold an execute grant).
+/// Returns how many workers ran.
+#[tauri::command]
+fn run_workers(state: State<'_, AppState>, cwd: String) -> usize {
+    let (Ok(mut pool), Ok(caps)) = (state.workers.lock(), state.caps.lock()) else {
+        return 0;
+    };
+    pool.run_pending(&caps, std::path::Path::new(&cwd))
+}
+
+/// Compact & Resume: snapshot the chat + worker history as JSON,
+/// ready to seed a fresh chat.
+#[tauri::command]
+fn compact_chat(state: State<'_, AppState>, chat_id: String, summary: String) -> String {
+    let summaries = state
+        .workers
+        .lock()
+        .map(|p| p.summaries())
+        .unwrap_or_default();
+    let snapshot = cos_core::compact_snapshot(chat_id, summary, summaries, None);
+    serde_json::to_string_pretty(&snapshot).unwrap_or_default()
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
@@ -238,7 +288,11 @@ fn main() {
             grant_folder,
             list_grants,
             check_access,
-            call_tool
+            call_tool,
+            list_workers,
+            add_worker,
+            run_workers,
+            compact_chat
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");

@@ -111,5 +111,42 @@ $('check').addEventListener('submit', async (e) => {
   note($('check-result'), ok ? 'Allowed — inside an approved folder.' : 'Denied — outside every approved folder.');
 });
 
+async function refreshWorkers() {
+  const list = $('workers');
+  list.innerHTML = '';
+  if (!invoke) return;
+  const workers = await invoke('list_workers');
+  if (workers.length === 0) list.innerHTML = '<li>No workers yet.</li>';
+  for (const w of workers) {
+    const li = document.createElement('li');
+    li.textContent = `${w.name} — ${w.status}${w.summary ? `: ${w.summary.split('\n')[0]}` : ''}`;
+    list.appendChild(li);
+  }
+}
+
+$('add-worker').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const commands = $('w-commands').value.split(';').map((s) => s.trim()).filter(Boolean);
+  await invoke('add_worker', { name: $('w-name').value, brief: $('w-brief').value, commands });
+  await refreshWorkers();
+});
+
+$('run-workers').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const n = await invoke('run_workers', { cwd: $('w-cwd').value });
+  note($('workers-status'), `Ran ${n} worker(s).`);
+  await refreshWorkers();
+});
+
+$('compact').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const json = await invoke('compact_chat', { chatId: $('cp-chat').value, summary: $('cp-summary').value });
+  note($('compact-result'), json);
+});
+
 refreshProjects();
 refreshGrants();
+refreshWorkers();

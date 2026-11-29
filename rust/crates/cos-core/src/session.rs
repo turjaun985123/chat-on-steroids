@@ -90,6 +90,43 @@ impl Goal {
     }
 }
 
+impl Goal {
+    /// The next unfinished step, if any — what a Goal runner (or the
+    /// human, for a human-only step) should do next.
+    pub fn next_step(&self) -> Option<&Step> {
+        self.steps.iter().find(|s| !s.done)
+    }
+
+    /// Mark step `index` done and refresh the goal's status.
+    /// Returns false when the index is out of range.
+    pub fn mark_step_done(&mut self, index: usize) -> bool {
+        match self.steps.get_mut(index) {
+            Some(step) => {
+                step.done = true;
+                self.refresh_status();
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Build a Compact & Resume snapshot from the live pieces: the chat's
+/// summary, every worker's (name, summary) and the active goal.
+pub fn compact_snapshot(
+    chat_id: impl Into<String>,
+    summary: impl Into<String>,
+    worker_summaries: Vec<(String, String)>,
+    goal: Option<Goal>,
+) -> CompactSnapshot {
+    CompactSnapshot {
+        chat_id: chat_id.into(),
+        summary: summary.into(),
+        worker_summaries,
+        goal,
+    }
+}
+
 /// What Compact & Resume carries into a fresh chat: the session summary
 /// plus each worker's summary, so work picks up where it left off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +179,30 @@ mod tests {
         goal.refresh_status();
         assert_eq!(goal.status, GoalStatus::Done);
         assert!(goal.is_finished());
+    }
+
+    #[test]
+    fn mark_step_done_advances_goal() {
+        let mut goal = goal_with_steps();
+        assert_eq!(
+            goal.next_step().map(|s| s.title.as_str()),
+            Some("sign the build")
+        );
+        assert!(goal.mark_step_done(1));
+        assert_eq!(goal.status, GoalStatus::Done);
+        assert!(!goal.mark_step_done(99));
+    }
+
+    #[test]
+    fn compact_snapshot_collects_workers() {
+        let snap = compact_snapshot(
+            "c9",
+            "session summary",
+            vec![("alpha".into(), "did x".into())],
+            None,
+        );
+        assert_eq!(snap.chat_id, "c9");
+        assert_eq!(snap.worker_summaries.len(), 1);
     }
 
     #[test]

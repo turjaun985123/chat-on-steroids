@@ -67,6 +67,31 @@
         <pre id="tool-result"></pre>
       </section>
       <section>
+        <h2>Workers</h2>
+        <p>Split independent jobs across workers. Each worker runs its commands in the folder you name — which needs an execute approval — and keeps its summary as context.</p>
+        <ul id="workers"></ul>
+        <form id="add-worker">
+          <input id="w-name" placeholder="Worker name" required />
+          <input id="w-brief" placeholder="Brief" required />
+          <input id="w-commands" placeholder="Commands, separated by ;" />
+          <button type="submit">Add worker</button>
+        </form>
+        <form id="run-workers">
+          <input id="w-cwd" placeholder="Working folder (execute-approved)" required />
+          <button type="submit">Run queued workers</button>
+        </form>
+        <p id="workers-status"></p>
+      </section>
+      <section>
+        <h2>Compact &amp; Resume</h2>
+        <form id="compact">
+          <input id="cp-chat" placeholder="Chat id" required />
+          <input id="cp-summary" placeholder="Session summary" required />
+          <button type="submit">Build snapshot</button>
+        </form>
+        <pre id="compact-result"></pre>
+      </section>
+      <section>
         <h2>Access check</h2>
         <form id="check">
           <input id="c-path" placeholder="Path to test" required />

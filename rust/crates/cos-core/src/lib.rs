@@ -8,10 +8,14 @@
 
 pub mod capability;
 pub mod checkpoint;
+pub mod recovery;
 pub mod session;
 pub mod store;
+pub mod worker;
 
 pub use capability::{Access, CapabilitySet, FolderGrant};
 pub use checkpoint::Checkpoint;
-pub use session::{CompactSnapshot, Goal, GoalStatus, Step};
+pub use recovery::{RecoveryEvent, RecoveryLog};
+pub use session::{compact_snapshot, CompactSnapshot, Goal, GoalStatus, Step};
 pub use store::{Chat, Project, Store};
+pub use worker::{Worker, WorkerPool, WorkerStatus};
