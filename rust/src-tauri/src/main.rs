@@ -339,6 +339,21 @@ fn verify_pairing(state: State<'_, AppState>, code: String) -> bool {
     false
 }
 
+#[tauri::command]
+fn list_plugins(dir: String) -> Vec<cos_core::PluginManifest> {
+    cos_core::catalog::discover_plugins(std::path::Path::new(&dir))
+}
+
+#[tauri::command]
+fn list_skills(dir: String) -> Vec<cos_core::Skill> {
+    cos_core::catalog::discover_skills(std::path::Path::new(&dir))
+}
+
+#[tauri::command]
+fn list_pets(dir: String) -> Vec<cos_core::Pet> {
+    cos_core::catalog::discover_pets(std::path::Path::new(&dir))
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
@@ -383,7 +398,10 @@ fn main() {
             configure_telegram,
             send_notification,
             pairing_code,
-            verify_pairing
+            verify_pairing,
+            list_plugins,
+            list_skills,
+            list_pets
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");

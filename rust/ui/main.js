@@ -175,6 +175,21 @@ $('pairing').addEventListener('submit', async (e) => {
   note($('pairing-code'), `Send this code to your bot: ${code}`);
 });
 
+$('catalog').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const dir = $('cat-dir').value;
+  const [plugins, skills, pets] = await Promise.all([
+    invoke('list_plugins', { dir }), invoke('list_skills', { dir }), invoke('list_pets', { dir }),
+  ]);
+  const lines = [
+    `Plugins: ${plugins.map((p) => `${p.name} (${p.tools.join(', ') || 'no tools'})`).join(' · ') || 'none'}`,
+    `Skills: ${skills.map((s) => s.name).join(' · ') || 'none'}`,
+    `Pets: ${pets.map((p) => `${p.name} (${p.frames} frames)`).join(' · ') || 'none'}`,
+  ];
+  note($('catalog-result'), lines.join('\n'));
+});
+
 refreshProjects();
 refreshGrants();
 refreshWorkers();
