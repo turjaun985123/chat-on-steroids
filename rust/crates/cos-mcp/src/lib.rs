@@ -1,19 +1,28 @@
 //! cos-mcp: the MCP server that gives ChatGPT local hands.
 //!
 //! Speaks JSON-RPC 2.0 (the MCP wire format) over any line-delimited
-//! transport — stdio for local spawning, a streamable-HTTP front-end in
-//! a later wave. Every tool call is gated by the cos-core capability
-//! sandbox: a path outside the user's approved folders is an error,
-//! never a silent success.
+//! transport — stdio for local spawning (see the `cos-mcp` binary), a
+//! streamable-HTTP front-end in a later wave. Every tool call is gated
+//! by the cos-core capability sandbox: a path outside the user's
+//! approved folders is an error, never a silent success.
 //!
-//! Wave-1 tools: `fs_read`, `fs_write`, `fs_list`. Shell/terminal, git
-//! and checkpoint tools land in Wave 2 behind the same gate.
+//! Tools: `fs_read`, `fs_write`, `fs_list`, `fs_search`, `fs_edit`,
+//! `shell_run`, `git_status`, `git_diff`, `git_log`,
+//! `checkpoint_create`, `checkpoint_list`, `checkpoint_restore`.
 
-use cos_core::{Access, CapabilitySet};
+use cos_core::{checkpoint, Access, CapabilitySet};
 use serde_json::{json, Value};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// MCP protocol version this server speaks.
 pub const PROTOCOL_VERSION: &str = "2025-03-26";
+
+const MAX_OUTPUT_BYTES: usize = 64 * 1024;
+const MAX_SEARCH_HITS: usize = 200;
+const SKIP_DIRS: [&str; 4] = [".git", "target", "node_modules", checkpoint::CHECKPOINT_DIR];
 
 /// A tool server bound to one capability set.
 pub struct ToolServer {
@@ -82,7 +91,7 @@ impl ToolServer {
                 let path = arg_str(args, "path")?;
                 let content = arg_str(args, "content")?;
                 self.require(&path, Access::Write)?;
-                if let Some(parent) = std::path::Path::new(&path).parent() {
+                if let Some(parent) = Path::new(&path).parent() {
                     std::fs::create_dir_all(parent).map_err(|e| format!("mkdir failed: {e}"))?;
                 }
                 let bytes = content.len();
@@ -101,7 +110,111 @@ impl ToolServer {
                 names.sort();
                 Ok(names.join("\n"))
             }
+            "fs_search" => {
+                let path = arg_str(args, "path")?;
+                let query = arg_str(args, "query")?;
+                self.require(&path, Access::Read)?;
+                let mut hits = Vec::new();
+                let mut files = Vec::new();
+                collect_files(Path::new(&path), &mut files);
+                for file in files {
+                    if hits.len() >= MAX_SEARCH_HITS {
+                        break;
+                    }
+                    let Ok(text) = std::fs::read_to_string(&file) else {
+                        continue;
+                    };
+                    for (i, line) in text.lines().enumerate() {
+                        if line.contains(&query) {
+                            hits.push(format!("{}:{}: {}", file.display(), i + 1, line.trim()));
+                            if hits.len() >= MAX_SEARCH_HITS {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ok(hits.join("\n"))
+            }
+            "fs_edit" => {
+                let path = arg_str(args, "path")?;
+                let old = arg_str(args, "old")?;
+                let new = arg_str(args, "new")?;
+                self.require(&path, Access::Write)?;
+                let text =
+                    std::fs::read_to_string(&path).map_err(|e| format!("read failed: {e}"))?;
+                let count = text.matches(&old).count();
+                if count == 0 {
+                    return Err("edit failed: old text not found".to_string());
+                }
+                let updated = text.replace(&old, &new);
+                std::fs::write(&path, updated).map_err(|e| format!("write failed: {e}"))?;
+                Ok(format!("replaced {count} occurrence(s)"))
+            }
+            "shell_run" => {
+                let command = arg_str(args, "command")?;
+                let cwd = arg_str(args, "cwd")?;
+                self.require(&cwd, Access::Execute)?;
+                let timeout = args
+                    .get("timeout_secs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(30)
+                    .min(600);
+                run_shell(&command, Path::new(&cwd), timeout)
+            }
+            "git_status" => self.git(args, &["status", "--short", "--branch"]),
+            "git_diff" => self.git(args, &["diff", "--stat"]),
+            "git_log" => {
+                let n = args
+                    .get("count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(10)
+                    .min(100);
+                let fmt = format!("--max-count={n}");
+                self.git(args, &["log", "--oneline", &fmt])
+            }
+            "checkpoint_create" => {
+                let path = arg_str(args, "path")?;
+                let id = arg_str(args, "id")?;
+                self.require(&path, Access::Write)?;
+                let ckpt = checkpoint::create(Path::new(&path), &id)
+                    .map_err(|e| format!("checkpoint failed: {e}"))?;
+                Ok(format!(
+                    "checkpoint {} saved {} file(s)",
+                    ckpt.id,
+                    ckpt.files.len()
+                ))
+            }
+            "checkpoint_list" => {
+                let path = arg_str(args, "path")?;
+                self.require(&path, Access::Read)?;
+                Ok(checkpoint::list(Path::new(&path)).join("\n"))
+            }
+            "checkpoint_restore" => {
+                let path = arg_str(args, "path")?;
+                let id = arg_str(args, "id")?;
+                self.require(&path, Access::Write)?;
+                let n = checkpoint::restore(Path::new(&path), &id)
+                    .map_err(|e| format!("restore failed: {e}"))?;
+                Ok(format!("restored {n} file(s) from checkpoint {id}"))
+            }
             other => Err(format!("unknown tool: {other}")),
+        }
+    }
+
+    fn git(&self, args: &Value, git_args: &[&str]) -> Result<String, String> {
+        let cwd = arg_str(args, "cwd")?;
+        self.require(&cwd, Access::Execute)?;
+        let out = Command::new("git")
+            .args(git_args)
+            .current_dir(&cwd)
+            .output()
+            .map_err(|e| format!("git failed to start: {e}"))?;
+        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+        if out.status.success() {
+            Ok(truncate(text))
+        } else {
+            Err(format!("git exited {}: {}", out.status, truncate(text)))
         }
     }
 
@@ -116,6 +229,86 @@ impl ToolServer {
     }
 }
 
+/// Recursively collect files under `dir`, skipping VCS/vendor dirs.
+fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if !SKIP_DIRS.contains(&name.as_str()) {
+                collect_files(&path, out);
+            }
+        } else if path.is_file() {
+            out.push(path);
+        }
+    }
+}
+
+/// Run a shell command in `cwd` with a hard timeout; combined output
+/// is capped so a chatty command cannot flood the conversation.
+fn run_shell(command: &str, cwd: &Path, timeout_secs: u64) -> Result<String, String> {
+    let mut cmd = shell_command(command);
+    cmd.current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("command failed to start: {e}"))?;
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if started.elapsed() > Duration::from_secs(timeout_secs) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("command timed out after {timeout_secs}s"));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => return Err(format!("command wait failed: {e}")),
+        }
+    };
+    let mut buf = Vec::new();
+    if let Some(mut out) = child.stdout.take() {
+        let _ = out.read_to_end(&mut buf);
+    }
+    if let Some(mut err) = child.stderr.take() {
+        let _ = err.read_to_end(&mut buf);
+    }
+    Ok(format!(
+        "exit {}\n{}",
+        status.code().unwrap_or(-1),
+        truncate(String::from_utf8_lossy(&buf).into_owned())
+    ))
+}
+
+#[cfg(unix)]
+fn shell_command(command: &str) -> Command {
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg(command);
+    cmd
+}
+
+#[cfg(windows)]
+fn shell_command(command: &str) -> Command {
+    let mut cmd = Command::new("cmd");
+    cmd.arg("/C").arg(command);
+    cmd
+}
+
+fn truncate(mut text: String) -> String {
+    if text.len() > MAX_OUTPUT_BYTES {
+        text.truncate(MAX_OUTPUT_BYTES);
+        text.push_str("\n[output truncated]");
+    }
+    text
+}
+
 fn arg_str(args: &Value, key: &str) -> Result<String, String> {
     args.get(key)
         .and_then(Value::as_str)
@@ -124,37 +317,21 @@ fn arg_str(args: &Value, key: &str) -> Result<String, String> {
 }
 
 fn tool_definitions() -> Value {
+    let obj = |props: Value, required: Value| json!({ "type": "object", "properties": props, "required": required });
+    let path = json!({ "path": { "type": "string" } });
     json!([
-        {
-            "name": "fs_read",
-            "description": "Read a text file inside an approved folder.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "path": { "type": "string" } },
-                "required": ["path"]
-            }
-        },
-        {
-            "name": "fs_write",
-            "description": "Write a text file inside a folder approved for writing.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" },
-                    "content": { "type": "string" }
-                },
-                "required": ["path", "content"]
-            }
-        },
-        {
-            "name": "fs_list",
-            "description": "List entries of a directory inside an approved folder.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "path": { "type": "string" } },
-                "required": ["path"]
-            }
-        }
+        { "name": "fs_read", "description": "Read a text file inside an approved folder.", "inputSchema": obj(path.clone(), json!(["path"])) },
+        { "name": "fs_write", "description": "Write a text file inside a folder approved for writing.", "inputSchema": obj(json!({ "path": { "type": "string" }, "content": { "type": "string" } }), json!(["path", "content"])) },
+        { "name": "fs_list", "description": "List entries of a directory inside an approved folder.", "inputSchema": obj(path.clone(), json!(["path"])) },
+        { "name": "fs_search", "description": "Search text across files inside an approved folder.", "inputSchema": obj(json!({ "path": { "type": "string" }, "query": { "type": "string" } }), json!(["path", "query"])) },
+        { "name": "fs_edit", "description": "Replace exact text in a file inside a folder approved for writing.", "inputSchema": obj(json!({ "path": { "type": "string" }, "old": { "type": "string" }, "new": { "type": "string" } }), json!(["path", "old", "new"])) },
+        { "name": "shell_run", "description": "Run a shell command in a folder approved for execution. Returns exit code and combined output.", "inputSchema": obj(json!({ "command": { "type": "string" }, "cwd": { "type": "string" }, "timeout_secs": { "type": "integer" } }), json!(["command", "cwd"])) },
+        { "name": "git_status", "description": "git status of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "git_diff", "description": "git diff --stat of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "git_log", "description": "Recent git history (oneline) of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "count": { "type": "integer" } }), json!(["cwd"])) },
+        { "name": "checkpoint_create", "description": "Snapshot a folder approved for writing into a named checkpoint.", "inputSchema": obj(json!({ "path": { "type": "string" }, "id": { "type": "string" } }), json!(["path", "id"])) },
+        { "name": "checkpoint_list", "description": "List checkpoints of an approved folder.", "inputSchema": obj(path.clone(), json!(["path"])) },
+        { "name": "checkpoint_restore", "description": "Restore a checkpoint over a folder approved for writing.", "inputSchema": obj(json!({ "path": { "type": "string" }, "id": { "type": "string" } }), json!(["path", "id"])) }
     ])
 }
 
@@ -172,9 +349,9 @@ mod tests {
     use cos_core::FolderGrant;
     use std::fs;
 
-    fn server_with(dir: &std::path::Path) -> ToolServer {
+    fn server_with(dir: &Path, write: bool, exec: bool) -> ToolServer {
         let mut caps = CapabilitySet::new();
-        caps.grant(FolderGrant::new(dir, true, false));
+        caps.grant(FolderGrant::new(dir, write, exec));
         ToolServer::new(caps)
     }
 
@@ -185,6 +362,13 @@ mod tests {
         });
         let out = server.handle_line(&req.to_string());
         serde_json::from_str(&out).expect("response is json")
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cos-mcp-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        dir
     }
 
     #[test]
@@ -199,10 +383,8 @@ mod tests {
 
     #[test]
     fn write_then_read_roundtrip_inside_grant() {
-        let dir = std::env::temp_dir().join(format!("cos-mcp-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("mkdir");
-        let server = server_with(&dir);
+        let dir = temp_dir("rw");
+        let server = server_with(&dir, true, false);
         let file = dir.join("note.txt");
         let w = call(
             &server,
@@ -221,11 +403,92 @@ mod tests {
 
     #[test]
     fn read_outside_grant_is_an_error_not_a_leak() {
-        let dir = std::env::temp_dir().join(format!("cos-mcp-test2-{}", std::process::id()));
-        fs::create_dir_all(&dir).expect("mkdir");
-        let server = server_with(&dir);
+        let dir = temp_dir("outside");
+        let server = server_with(&dir, true, false);
         let r = call(&server, "fs_read", json!({ "path": "/etc/hostname" }));
         assert_eq!(r["result"]["isError"], true);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_and_edit_tools_work() {
+        let dir = temp_dir("search");
+        let server = server_with(&dir, true, false);
+        fs::write(dir.join("a.rs"), "fn main() {}\n// needle here\n").expect("fixture");
+        let s = call(
+            &server,
+            "fs_search",
+            json!({ "path": dir.to_string_lossy(), "query": "needle" }),
+        );
+        assert_eq!(s["result"]["isError"], false);
+        assert!(s["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .contains("a.rs:2"));
+        let e = call(
+            &server,
+            "fs_edit",
+            json!({ "path": dir.join("a.rs").to_string_lossy(), "old": "needle", "new": "found" }),
+        );
+        assert_eq!(
+            e["result"]["content"][0]["text"],
+            "replaced 1 occurrence(s)"
+        );
+        let missing = call(
+            &server,
+            "fs_edit",
+            json!({ "path": dir.join("a.rs").to_string_lossy(), "old": "absent", "new": "x" }),
+        );
+        assert_eq!(missing["result"]["isError"], true);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shell_run_needs_execute_grant() {
+        let dir = temp_dir("shell");
+        let no_exec = server_with(&dir, true, false);
+        let denied = call(
+            &no_exec,
+            "shell_run",
+            json!({ "command": "echo hi", "cwd": dir.to_string_lossy() }),
+        );
+        assert_eq!(denied["result"]["isError"], true);
+        let with_exec = server_with(&dir, true, true);
+        let ok = call(
+            &with_exec,
+            "shell_run",
+            json!({ "command": "echo hi-from-shell", "cwd": dir.to_string_lossy() }),
+        );
+        assert_eq!(ok["result"]["isError"], false);
+        assert!(ok["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .contains("hi-from-shell"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn checkpoint_tools_roundtrip() {
+        let dir = temp_dir("ckpt");
+        let server = server_with(&dir, true, false);
+        fs::write(dir.join("work.txt"), "v1").expect("fixture");
+        let c = call(
+            &server,
+            "checkpoint_create",
+            json!({ "path": dir.to_string_lossy(), "id": "snap1" }),
+        );
+        assert_eq!(c["result"]["isError"], false);
+        fs::write(dir.join("work.txt"), "v2").expect("mutate");
+        let r = call(
+            &server,
+            "checkpoint_restore",
+            json!({ "path": dir.to_string_lossy(), "id": "snap1" }),
+        );
+        assert_eq!(r["result"]["isError"], false);
+        assert_eq!(
+            fs::read_to_string(dir.join("work.txt")).expect("read"),
+            "v1"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
