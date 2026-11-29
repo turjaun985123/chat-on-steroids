@@ -102,7 +102,12 @@ fn list_chats(state: State<'_, AppState>, project_id: String) -> Vec<Chat> {
     state
         .store
         .lock()
-        .map(|s| s.chats_in_project(&project_id).into_iter().cloned().collect())
+        .map(|s| {
+            s.chats_in_project(&project_id)
+                .into_iter()
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default()
 }
 
