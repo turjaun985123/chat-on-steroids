@@ -92,6 +92,28 @@
         <pre id="compact-result"></pre>
       </section>
       <section>
+        <h2>Phone notifications</h2>
+        <p>Get a message when a chat finishes, needs you, or fails. Telegram uses your own bot; from Telegram you can /status, /stop, /pause and /deny — approving remotely is impossible by design.</p>
+        <form id="ntfy">
+          <input id="n-topic" placeholder="ntfy topic" required />
+          <button type="submit">Use ntfy topic</button>
+        </form>
+        <form id="telegram">
+          <input id="tg-token" placeholder="Bot token from @BotFather" required />
+          <input id="tg-chat" placeholder="Your chat id" required />
+          <button type="submit">Use Telegram bot</button>
+        </form>
+        <form id="notify-test">
+          <input id="nt-title" placeholder="Test title" value="Chat finished" required />
+          <button type="submit">Send test notification</button>
+        </form>
+        <p id="notify-result"></p>
+        <form id="pairing">
+          <button type="submit">Show pairing code</button>
+          <span id="pairing-code"></span>
+        </form>
+      </section>
+      <section>
         <h2>Access check</h2>
         <form id="check">
           <input id="c-path" placeholder="Path to test" required />

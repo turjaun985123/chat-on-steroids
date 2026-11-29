@@ -9,6 +9,7 @@ description = "Chat On Steroids desktop app (Tauri 2 shell over cos-core / cos-m
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+cos-bridge = { path = "../crates/cos-bridge" }
 cos-core = { path = "../crates/cos-core" }
 cos-mcp = { path = "../crates/cos-mcp" }
 serde.workspace = true

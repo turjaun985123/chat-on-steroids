@@ -13,6 +13,8 @@
 //! so projects and approvals survive restarts (grants are data the
 //! user chose; nothing here widens them).
 
+use cos_bridge::notify::Notifier;
+use cos_bridge::{NtfyNotifier, Pairing, TelegramNotifier};
 use cos_core::{Access, CapabilitySet, Chat, FolderGrant, Project, Store, Worker, WorkerPool};
 use cos_mcp::ToolServer;
 use serde::{Deserialize, Serialize};
@@ -25,6 +27,11 @@ struct AppState {
     caps: Mutex<CapabilitySet>,
     data_dir: Mutex<PathBuf>,
     workers: Mutex<WorkerPool>,
+    /// Notification channels. The Telegram bot token lives ONLY in
+    /// memory — it is never written to the store files.
+    ntfy_topic: Mutex<Option<String>>,
+    telegram: Mutex<Option<(String, String)>>,
+    pairing: Mutex<Option<Pairing>>,
 }
 
 impl Default for AppState {
@@ -34,6 +41,9 @@ impl Default for AppState {
             caps: Mutex::new(CapabilitySet::new()),
             data_dir: Mutex::new(PathBuf::new()),
             workers: Mutex::new(WorkerPool::default()),
+            ntfy_topic: Mutex::new(None),
+            telegram: Mutex::new(None),
+            pairing: Mutex::new(None),
         }
     }
 }
@@ -253,6 +263,82 @@ fn compact_chat(state: State<'_, AppState>, chat_id: String, summary: String) ->
     serde_json::to_string_pretty(&snapshot).unwrap_or_default()
 }
 
+#[tauri::command]
+fn configure_ntfy(state: State<'_, AppState>, topic: String) -> bool {
+    if let Ok(mut slot) = state.ntfy_topic.lock() {
+        *slot = Some(topic);
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+fn configure_telegram(state: State<'_, AppState>, bot_token: String, chat_id: String) -> bool {
+    if let Ok(mut slot) = state.telegram.lock() {
+        *slot = Some((bot_token, chat_id));
+        return true;
+    }
+    false
+}
+
+/// Send a phone notification on every configured channel.
+/// Returns one result line per channel ("ntfy: ok", ...).
+#[tauri::command]
+fn send_notification(state: State<'_, AppState>, title: String, body: String) -> Vec<String> {
+    let mut results = Vec::new();
+    if let Ok(slot) = state.ntfy_topic.lock() {
+        if let Some(topic) = slot.as_ref() {
+            let notifier = NtfyNotifier::new(topic.clone());
+            results.push(match notifier.notify(&title, &body) {
+                Ok(()) => "ntfy: ok".to_string(),
+                Err(e) => format!("ntfy: {e}"),
+            });
+        }
+    }
+    if let Ok(slot) = state.telegram.lock() {
+        if let Some((token, chat_id)) = slot.as_ref() {
+            let notifier = TelegramNotifier {
+                bot_token: token.clone(),
+                chat_id: chat_id.clone(),
+                include_details: false,
+            };
+            results.push(match notifier.notify(&title, &body) {
+                Ok(()) => "telegram: ok".to_string(),
+                Err(e) => format!("telegram: {e}"),
+            });
+        }
+    }
+    if results.is_empty() {
+        results.push("no notification channel configured".to_string());
+    }
+    results
+}
+
+/// Start a pairing: returns the code to send to your bot / enter in
+/// the extension. Valid once, for a few minutes.
+#[tauri::command]
+fn pairing_code(state: State<'_, AppState>) -> String {
+    let pairing = Pairing::generate();
+    let code = pairing.code().to_string();
+    if let Ok(mut slot) = state.pairing.lock() {
+        *slot = Some(pairing);
+    }
+    code
+}
+
+#[tauri::command]
+fn verify_pairing(state: State<'_, AppState>, code: String) -> bool {
+    if let Ok(mut slot) = state.pairing.lock() {
+        if let Some(pairing) = slot.as_mut() {
+            if pairing.verify(&code) {
+                pairing.consume();
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
@@ -292,7 +378,12 @@ fn main() {
             list_workers,
             add_worker,
             run_workers,
-            compact_chat
+            compact_chat,
+            configure_ntfy,
+            configure_telegram,
+            send_notification,
+            pairing_code,
+            verify_pairing
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");

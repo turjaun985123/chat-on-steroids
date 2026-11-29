@@ -147,6 +147,34 @@ $('compact').addEventListener('submit', async (e) => {
   note($('compact-result'), json);
 });
 
+$('ntfy').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  await invoke('configure_ntfy', { topic: $('n-topic').value });
+  note($('notify-result'), 'ntfy channel set.');
+});
+
+$('telegram').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  await invoke('configure_telegram', { botToken: $('tg-token').value, chatId: $('tg-chat').value });
+  note($('notify-result'), 'Telegram channel set (token kept in memory only).');
+});
+
+$('notify-test').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const results = await invoke('send_notification', { title: $('nt-title').value, body: '' });
+  note($('notify-result'), results.join(' · '));
+});
+
+$('pairing').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const code = await invoke('pairing_code');
+  note($('pairing-code'), `Send this code to your bot: ${code}`);
+});
+
 refreshProjects();
 refreshGrants();
 refreshWorkers();
