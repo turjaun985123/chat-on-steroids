@@ -40,6 +40,14 @@ impl FolderGrant {
         &self.root
     }
 
+    pub fn can_write(&self) -> bool {
+        self.can_write
+    }
+
+    pub fn can_execute(&self) -> bool {
+        self.can_execute
+    }
+
     fn permits(&self, access: Access) -> bool {
         match access {
             Access::Read => true,

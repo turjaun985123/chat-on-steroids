@@ -9,9 +9,18 @@
   <body>
     <header>
       <h1>Chat On Steroids <span class="badge">Rust + Tauri</span></h1>
-      <p class="sub">Local MCP capabilities for ChatGPT — rebuilt end-to-end in Rust.</p>
+      <p class="sub">Local MCP capabilities for ChatGPT — your files, your terminal, your ChatGPT plan.</p>
     </header>
     <main>
+      <section>
+        <h2>Setup</h2>
+        <ol class="steps">
+          <li>Approve the folders a chat may touch (below) — nothing else is reachable, ever.</li>
+          <li>Run the MCP server: <code>cos-mcp</code> with <code>COS_GRANT_RW</code> / <code>COS_GRANT_RWX</code> set to those folders.</li>
+          <li>In ChatGPT: Plugins → Add → Add custom MCP server, pointing at your tunnel/server.</li>
+          <li>Create a project, add a chat, pick a model, write your task and send.</li>
+        </ol>
+      </section>
       <section>
         <h2>Projects</h2>
         <ul id="projects"></ul>
@@ -22,15 +31,40 @@
         </form>
       </section>
       <section>
+        <h2>Chats</h2>
+        <label>Project <select id="chat-project"></select></label>
+        <ul id="chats"></ul>
+        <form id="add-chat">
+          <input id="c-title" placeholder="Chat title" required />
+          <input id="c-model" placeholder="Model (optional)" />
+          <button type="submit">Add chat</button>
+        </form>
+      </section>
+      <section>
         <h2>Approved folders</h2>
-        <p>Only folders you approve here can ever be touched by a chat's tools.</p>
+        <p>Only folders you approve here can ever be touched by a chat's tools. Approvals are saved and restored on restart.</p>
+        <ul id="grants"></ul>
         <form id="grant">
           <input id="g-root" placeholder="Folder to approve" required />
           <label><input type="checkbox" id="g-write" /> write</label>
           <label><input type="checkbox" id="g-exec" /> execute</label>
           <button type="submit">Approve folder</button>
         </form>
-        <p id="grant-status"></p>
+      </section>
+      <section>
+        <h2>Tool tester</h2>
+        <p>Run an MCP tool exactly as a chat would — through the same Rust server and the same permission gate.</p>
+        <form id="tool">
+          <select id="t-name">
+            <option>fs_list</option><option>fs_read</option><option>fs_write</option>
+            <option>fs_search</option><option>fs_edit</option><option>shell_run</option>
+            <option>git_status</option><option>git_diff</option><option>git_log</option>
+            <option>checkpoint_create</option><option>checkpoint_list</option><option>checkpoint_restore</option>
+          </select>
+          <input id="t-args" placeholder='JSON arguments, e.g. {"path":"/home/you/code"}' />
+          <button type="submit">Run tool</button>
+        </form>
+        <pre id="tool-result"></pre>
       </section>
       <section>
         <h2>Access check</h2>

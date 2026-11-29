@@ -7,14 +7,23 @@
 //! lives in cos-core, tools live in cos-mcp, and these commands are
 //! intents over them — the same split the upstream Electron app has
 //! between its main process and renderer, without the Node runtime.
+//!
+//! Persistence: the project/chat store and the folder grants are
+//! saved as JSON in the app data directory and reloaded at startup,
+//! so projects and approvals survive restarts (grants are data the
+//! user chose; nothing here widens them).
 
-use cos_core::{CapabilitySet, FolderGrant, Project, Store};
+use cos_core::{Access, CapabilitySet, Chat, FolderGrant, Project, Store};
+use cos_mcp::ToolServer;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Manager, State};
 
 struct AppState {
     store: Mutex<Store>,
     caps: Mutex<CapabilitySet>,
+    data_dir: Mutex<PathBuf>,
 }
 
 impl Default for AppState {
@@ -22,6 +31,47 @@ impl Default for AppState {
         Self {
             store: Mutex::new(Store::new()),
             caps: Mutex::new(CapabilitySet::new()),
+            data_dir: Mutex::new(PathBuf::new()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct GrantRecord {
+    root: String,
+    can_write: bool,
+    can_execute: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct GrantInfo {
+    root: String,
+    can_write: bool,
+    can_execute: bool,
+}
+
+fn persist(state: &AppState) {
+    let Ok(dir) = state.data_dir.lock() else {
+        return;
+    };
+    if dir.as_os_str().is_empty() {
+        return;
+    }
+    if let Ok(store) = state.store.lock() {
+        let _ = store.save(dir.join("store.json"));
+    }
+    if let Ok(caps) = state.caps.lock() {
+        let records: Vec<GrantRecord> = caps
+            .grants()
+            .iter()
+            .map(|g| GrantRecord {
+                root: g.root().to_string_lossy().into_owned(),
+                can_write: g.can_write(),
+                can_execute: g.can_execute(),
+            })
+            .collect();
+        if let Ok(json) = serde_json::to_string_pretty(&records) {
+            let _ = std::fs::write(dir.join("grants.json"), json);
         }
     }
 }
@@ -37,11 +87,53 @@ fn list_projects(state: State<'_, AppState>) -> Vec<Project> {
 
 #[tauri::command]
 fn add_project(state: State<'_, AppState>, project: Project) -> Vec<Project> {
-    if let Ok(mut store) = state.store.lock() {
+    let projects = if let Ok(mut store) = state.store.lock() {
         store.add_project(project);
-        return store.projects.clone();
+        store.projects.clone()
+    } else {
+        Vec::new()
+    };
+    persist(&state);
+    projects
+}
+
+#[tauri::command]
+fn list_chats(state: State<'_, AppState>, project_id: String) -> Vec<Chat> {
+    state
+        .store
+        .lock()
+        .map(|s| s.chats_in_project(&project_id).into_iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn add_chat(state: State<'_, AppState>, chat: Chat) -> Vec<Chat> {
+    let project_id = chat.project_id.clone();
+    let chats = if let Ok(mut store) = state.store.lock() {
+        store.add_chat(chat);
+        store
+            .chats_in_project(&project_id)
+            .into_iter()
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    persist(&state);
+    chats
+}
+
+#[tauri::command]
+fn move_chat(state: State<'_, AppState>, chat_id: String, to_project: String) -> bool {
+    let moved = state
+        .store
+        .lock()
+        .map(|mut s| s.move_chat(&chat_id, &to_project))
+        .unwrap_or(false);
+    if moved {
+        persist(&state);
     }
-    Vec::new()
+    moved
 }
 
 /// Approve a folder for chat access. This is the ONLY way a folder
@@ -52,21 +144,35 @@ fn grant_folder(
     root: String,
     can_write: bool,
     can_execute: bool,
-) -> usize {
+) -> Vec<GrantInfo> {
     if let Ok(mut caps) = state.caps.lock() {
         caps.grant(FolderGrant::new(root, can_write, can_execute));
-        return caps.grants().len();
     }
-    0
+    persist(&state);
+    list_grants(state)
+}
+
+#[tauri::command]
+fn list_grants(state: State<'_, AppState>) -> Vec<GrantInfo> {
+    state
+        .caps
+        .lock()
+        .map(|caps| {
+            caps.grants()
+                .iter()
+                .map(|g| GrantInfo {
+                    root: g.root().to_string_lossy().into_owned(),
+                    can_write: g.can_write(),
+                    can_execute: g.can_execute(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[tauri::command]
 fn check_access(state: State<'_, AppState>, path: String, write: bool) -> bool {
-    let access = if write {
-        cos_core::Access::Write
-    } else {
-        cos_core::Access::Read
-    };
+    let access = if write { Access::Write } else { Access::Read };
     state
         .caps
         .lock()
@@ -74,14 +180,60 @@ fn check_access(state: State<'_, AppState>, path: String, write: bool) -> bool {
         .unwrap_or(false)
 }
 
+/// Run one MCP tool through the same ToolServer the external MCP
+/// clients use, with the shell's current grants. Returns the raw
+/// JSON-RPC response line so the UI renders exactly what a chat sees.
+#[tauri::command]
+fn call_tool(state: State<'_, AppState>, name: String, arguments: serde_json::Value) -> String {
+    let Ok(caps) = state.caps.lock() else {
+        return String::new();
+    };
+    let server = ToolServer::new(caps.clone());
+    let request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": { "name": name, "arguments": arguments }
+    });
+    server.handle_line(&request.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let state = app.state::<AppState>();
+            if let Ok(mut d) = state.data_dir.lock() {
+                *d = dir.clone();
+            }
+            if let Ok(loaded) = Store::load(dir.join("store.json")) {
+                if let Ok(mut store) = state.store.lock() {
+                    *store = loaded;
+                }
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("grants.json")) {
+                if let Ok(records) = serde_json::from_str::<Vec<GrantRecord>>(&text) {
+                    if let Ok(mut caps) = state.caps.lock() {
+                        for r in records {
+                            caps.grant(FolderGrant::new(r.root, r.can_write, r.can_execute));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             list_projects,
             add_project,
+            list_chats,
+            add_chat,
+            move_chat,
             grant_folder,
-            check_access
+            list_grants,
+            check_access,
+            call_tool
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");

@@ -6,3 +6,6 @@ section { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); b
 form { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
 input[type="text"], input:not([type]) { flex: 1 1 220px; padding: 0.45rem 0.6rem; }
 button { padding: 0.45rem 0.9rem; cursor: pointer; }
+pre { white-space: pre-wrap; word-break: break-word; }
+.steps li { margin: 0.3rem 0; }
+code { background: color-mix(in srgb, currentColor 12%, transparent); padding: 0 0.3em; border-radius: 4px; }
