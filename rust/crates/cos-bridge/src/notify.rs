@@ -94,7 +94,7 @@ pub enum RemoteCommand {
 /// Parse a Telegram message into a command. The grammar is closed:
 /// only the four listed commands exist.
 pub fn parse_remote_command(text: &str) -> RemoteCommand {
-    let first = text.trim().split_whitespace().next().unwrap_or("");
+    let first = text.split_whitespace().next().unwrap_or("");
     match first {
         "/status" => RemoteCommand::Status,
         "/stop" => RemoteCommand::Stop,
