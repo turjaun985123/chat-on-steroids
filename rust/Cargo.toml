@@ -6,7 +6,6 @@ members = ["crates/cos-core", "crates/cos-mcp", "src-tauri"]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Chat On Steroids rebuilt in Rust + Tauri 2"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

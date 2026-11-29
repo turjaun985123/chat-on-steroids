@@ -85,8 +85,9 @@ impl ToolServer {
                 if let Some(parent) = std::path::Path::new(&path).parent() {
                     std::fs::create_dir_all(parent).map_err(|e| format!("mkdir failed: {e}"))?;
                 }
+                let bytes = content.len();
                 std::fs::write(path, content).map_err(|e| format!("write failed: {e}"))?;
-                Ok(format!("wrote {} bytes", content.len()))
+                Ok(format!("wrote {bytes} bytes"))
             }
             "fs_list" => {
                 let path = arg_str(args, "path")?;
