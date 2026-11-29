@@ -118,18 +118,19 @@ impl WorkerPool {
         }
         for batch in jobs.chunks(self.max_concurrent) {
             let results: Vec<(usize, WorkerStatus, String)> = std::thread::scope(|scope| {
-                let handles: Vec<_> = batch
+                let handles: Vec<(usize, _)> = batch
                     .iter()
-                    .map(|(i, cmds)| scope.spawn(move || (*i, execute_commands(cmds, caps, cwd))))
+                    .map(|(i, cmds)| (*i, scope.spawn(move || execute_commands(cmds, caps, cwd))))
                     .collect();
                 handles
                     .into_iter()
-                    .map(|h| {
-                        h.join().unwrap_or((
-                            0,
+                    .map(|(i, h)| match h.join() {
+                        Ok((status, summary)) => (i, status, summary),
+                        Err(_) => (
+                            i,
                             WorkerStatus::Failed,
-                            "worker thread panicked".into(),
-                        ))
+                            "worker thread panicked".to_string(),
+                        ),
                     })
                     .collect()
             });
