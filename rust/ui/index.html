@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chat On Steroids</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Chat On Steroids <span class="badge">Rust + Tauri</span></h1>
+      <p class="sub">Local MCP capabilities for ChatGPT — rebuilt end-to-end in Rust.</p>
+    </header>
+    <main>
+      <section>
+        <h2>Projects</h2>
+        <ul id="projects"></ul>
+        <form id="add-project">
+          <input id="p-name" placeholder="Project name" required />
+          <input id="p-root" placeholder="Working folder, e.g. /home/you/code/app" required />
+          <button type="submit">Add project</button>
+        </form>
+      </section>
+      <section>
+        <h2>Approved folders</h2>
+        <p>Only folders you approve here can ever be touched by a chat's tools.</p>
+        <form id="grant">
+          <input id="g-root" placeholder="Folder to approve" required />
+          <label><input type="checkbox" id="g-write" /> write</label>
+          <label><input type="checkbox" id="g-exec" /> execute</label>
+          <button type="submit">Approve folder</button>
+        </form>
+        <p id="grant-status"></p>
+      </section>
+      <section>
+        <h2>Access check</h2>
+        <form id="check">
+          <input id="c-path" placeholder="Path to test" required />
+          <button type="submit">Can a chat read this?</button>
+        </form>
+        <p id="check-result"></p>
+      </section>
+    </main>
+    <script src="main.js"></script>
+  </body>
+</html>

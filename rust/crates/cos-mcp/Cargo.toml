@@ -1,0 +1,11 @@
+[package]
+name = "cos-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MCP (Model Context Protocol) server for Chat On Steroids, in Rust"
+
+[dependencies]
+cos-core = { path = "../cos-core" }
+serde.workspace = true
+serde_json.workspace = true

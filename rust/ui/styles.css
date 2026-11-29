@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 2rem auto; max-width: 880px; padding: 0 1rem; }
+.badge { background: #b7410e; color: #fff; border-radius: 999px; padding: 0.1em 0.6em; font-size: 0.55em; vertical-align: middle; }
+.sub { opacity: 0.75; }
+section { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 12px; padding: 1rem 1.25rem; margin: 1rem 0; }
+form { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+input[type="text"], input:not([type]) { flex: 1 1 220px; padding: 0.45rem 0.6rem; }
+button { padding: 0.45rem 0.9rem; cursor: pointer; }
