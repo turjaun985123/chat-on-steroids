@@ -376,6 +376,19 @@ $('notify-settings').addEventListener('submit', async (e) => {
   note($('notify-result'), 'Notification settings saved.');
 });
 
+$('remote-test').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  note($('remote-result'), await invoke('remote_command_parse', { text: $('remote-input').value }));
+});
+
+$('tunnel-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const cmd = await invoke('tunnel_command', { kind: $('tunnel-kind').value, port: Number($('tunnel-port').value) });
+  note($('tunnel-result'), `${cmd}\nThen give ChatGPT the tunnel URL + /mcp`);
+});
+
 $('btn-update').addEventListener('click', async () => {
   if (!invoke) return;
   note($('update-result'), await invoke('check_update'));

@@ -537,6 +537,35 @@ fn usage_report(state: State<'_, AppState>) -> String {
         .unwrap_or_default()
 }
 
+/// Loop runner decision for a goal JSON (what would Loop do next?).
+#[tauri::command]
+fn loop_decision(goal_json: String, attempts: u32) -> String {
+    let goal: cos_core::session::Goal = match serde_json::from_str(&goal_json) {
+        Ok(g) => g,
+        Err(e) => return format!("invalid goal JSON: {e}"),
+    };
+    let policy = cos_core::loop_runner::RetryPolicy::default();
+    format!("{:?}", cos_core::loop_runner::next_action(&goal, attempts, &policy))
+}
+
+/// Parse a phone remote-control command into the allowlist.
+#[tauri::command]
+fn remote_command_parse(text: String) -> String {
+    format!("{:?}", cos_core::remote::parse_remote_command(&text))
+}
+
+/// Build the tunnel command line for a provider kind + port.
+#[tauri::command]
+fn tunnel_command(kind: String, port: u16) -> String {
+    let kind = match kind.as_str() {
+        "ngrok" => cos_bridge::tunnel::TunnelKind::Ngrok,
+        "cloudflare" => cos_bridge::tunnel::TunnelKind::Cloudflare,
+        other => cos_bridge::tunnel::TunnelKind::Custom(other.to_string()),
+    };
+    let (program, args) = cos_bridge::tunnel::tunnel_command(&kind, port);
+    format!("{program} {}", args.join(" "))
+}
+
 /// Privacy setting: whether notifications may include chat details
 /// (default off — titles only).
 #[tauri::command]
@@ -706,7 +735,10 @@ fn main() {
             telegram_poll_once,
             check_update,
             invoke_skill,
-            set_notify_details
+            set_notify_details,
+            loop_decision,
+            remote_command_parse,
+            tunnel_command
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");
