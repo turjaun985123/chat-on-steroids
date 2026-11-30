@@ -87,9 +87,15 @@ pub fn summarize_turns(turns: &[Turn], max_sentences: usize) -> String {
 
     // Always keep the opening user sentence (the task statement).
     if let Some(first_user) = turns.iter().find(|t| t.role == Role::User) {
-        if let Some(s) = sentences_of(&first_user.text).first() {
-            if !chosen.iter().any(|(_, c)| c == &s) {
-                chosen.push((usize::MAX, s));
+        if let Some(first_sentence) = sentences_of(&first_user.text).first().cloned() {
+            if let Some((pos, _)) = sentences
+                .iter()
+                .enumerate()
+                .find(|(_, (_, sent))| sent == &first_sentence)
+            {
+                if !chosen.iter().any(|(p, _)| *p == pos) {
+                    chosen.push((pos, &sentences[pos].1));
+                }
             }
         }
     }
