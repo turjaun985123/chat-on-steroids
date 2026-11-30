@@ -6,6 +6,30 @@ const $ = (id) => document.getElementById(id);
 
 function note(el, text) { el.textContent = text; }
 
+// ---- Tabs ------------------------------------------------------------
+for (const btn of document.querySelectorAll('#tabs button')) {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== btn.dataset.tab; });
+  });
+}
+
+// ---- i18n ------------------------------------------------------------
+function applyLang(lang) {
+  const dict = (window.LOCALES && window.LOCALES[lang]) || window.LOCALES.en;
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    if (dict[key]) el.textContent = dict[key];
+  }
+  for (const el of document.querySelectorAll('[data-i18n-ph]')) {
+    const key = el.dataset.i18nPh;
+    if (dict[key]) el.placeholder = dict[key];
+  }
+}
+$('lang').addEventListener('change', () => applyLang($('lang').value));
+
+// ---- Projects & chats --------------------------------------------------
 async function refreshProjects() {
   const list = $('projects');
   const select = $('chat-project');
@@ -25,32 +49,44 @@ async function refreshProjects() {
 }
 
 async function refreshChats() {
-  const list = $('chats');
-  list.innerHTML = '';
+  const select = $('chat-select');
+  select.innerHTML = '';
   if (!invoke) return;
   const projectId = $('chat-project').value;
-  if (!projectId) { list.innerHTML = '<li>No project selected.</li>'; return; }
+  if (!projectId) return;
   const chats = await invoke('list_chats', { projectId });
-  if (chats.length === 0) list.innerHTML = '<li>No chats in this project yet.</li>';
   for (const c of chats) {
-    const li = document.createElement('li');
-    li.textContent = c.model ? `${c.title} (${c.model})` : c.title;
-    list.appendChild(li);
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = c.model ? `${c.title} (${c.model})` : c.title;
+    opt.dataset.model = c.model || '';
+    select.appendChild(opt);
   }
+  await refreshTurns();
 }
 
-async function refreshGrants() {
-  const list = $('grants');
-  list.innerHTML = '';
-  if (!invoke) return;
-  const grants = await invoke('list_grants');
-  if (grants.length === 0) list.innerHTML = '<li>No folders approved yet.</li>';
-  for (const g of grants) {
-    const li = document.createElement('li');
-    const perms = ['read', g.can_write && 'write', g.can_execute && 'execute'].filter(Boolean).join(' + ');
-    li.textContent = `${g.root} — ${perms}`;
-    list.appendChild(li);
+function renderTurns(turns) {
+  const box = $('turns');
+  box.innerHTML = '';
+  for (const t of turns) {
+    const div = document.createElement('div');
+    div.className = `turn ${String(t.role).toLowerCase()}`;
+    const who = document.createElement('div');
+    who.className = 'who';
+    who.textContent = t.tool_name ? `${t.role} · ${t.tool_name}` : String(t.role);
+    const body = document.createElement('div');
+    body.textContent = t.text;
+    div.append(who, body);
+    box.appendChild(div);
   }
+  box.scrollTop = box.scrollHeight;
+}
+
+async function refreshTurns() {
+  if (!invoke) return;
+  const chatId = $('chat-select').value;
+  if (!chatId) { renderTurns([]); return; }
+  renderTurns(await invoke('list_turns', { chatId }));
 }
 
 $('add-project').addEventListener('submit', async (e) => {
@@ -63,6 +99,7 @@ $('add-project').addEventListener('submit', async (e) => {
 });
 
 $('chat-project').addEventListener('change', refreshChats);
+$('chat-select').addEventListener('change', refreshTurns);
 
 $('add-chat').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -79,6 +116,49 @@ $('add-chat').addEventListener('submit', async (e) => {
   await refreshChats();
 });
 
+$('composer').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const chatId = $('chat-select').value;
+  if (!chatId) return;
+  const model = $('chat-select').selectedOptions[0]?.dataset.model || 'default';
+  const turns = await invoke('record_turn', {
+    chatId, role: $('composer-role').value, text: $('composer-text').value, model,
+  });
+  $('composer-text').value = '';
+  renderTurns(turns);
+});
+
+$('btn-summarize').addEventListener('click', async () => {
+  if (!invoke) return;
+  const chatId = $('chat-select').value;
+  if (!chatId) return;
+  note($('chat-output'), await invoke('summarize_chat', { chatId, maxSentences: 5 }));
+});
+
+$('btn-export').addEventListener('click', async () => {
+  if (!invoke) return;
+  const chatId = $('chat-select').value;
+  if (!chatId) return;
+  const title = $('chat-select').selectedOptions[0]?.textContent || 'Chat';
+  note($('chat-output'), await invoke('export_chat_markdown', { chatId, title }));
+});
+
+// ---- Grants & access check --------------------------------------------
+async function refreshGrants() {
+  const list = $('grants');
+  list.innerHTML = '';
+  if (!invoke) return;
+  const grants = await invoke('list_grants');
+  if (grants.length === 0) list.innerHTML = '<li>No folders approved yet.</li>';
+  for (const g of grants) {
+    const li = document.createElement('li');
+    const perms = ['read', g.can_write && 'write', g.can_execute && 'execute'].filter(Boolean).join(' + ');
+    li.textContent = `${g.root} — ${perms}`;
+    list.appendChild(li);
+  }
+}
+
 $('grant').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!invoke) return;
@@ -90,6 +170,14 @@ $('grant').addEventListener('submit', async (e) => {
   await refreshGrants();
 });
 
+$('check').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const ok = await invoke('check_access', { path: $('c-path').value, write: false });
+  note($('check-result'), ok ? 'Allowed — inside an approved folder.' : 'Denied — outside every approved folder.');
+});
+
+// ---- Tool tester --------------------------------------------------------
 $('tool').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!invoke) return;
@@ -104,13 +192,31 @@ $('tool').addEventListener('submit', async (e) => {
   } catch { note($('tool-result'), raw); }
 });
 
-$('check').addEventListener('submit', async (e) => {
+// ---- Terminal dock -------------------------------------------------------
+let termSession = null;
+async function callToolText(name, args) {
+  const raw = await invoke('call_tool', { name, arguments: args });
+  const parsed = JSON.parse(raw);
+  const text = parsed.result?.content?.[0]?.text ?? raw;
+  return parsed.result?.isError ? `ERROR: ${text}` : text;
+}
+
+$('term-open').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!invoke) return;
-  const ok = await invoke('check_access', { path: $('c-path').value, write: false });
-  note($('check-result'), ok ? 'Allowed — inside an approved folder.' : 'Denied — outside every approved folder.');
+  termSession = await callToolText('term_open', { cwd: $('term-cwd').value });
+  note($('term-output'), termSession.startsWith('ERROR') ? termSession : `Terminal ${termSession} open.`);
 });
 
+$('term-exec').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke || !termSession || termSession.startsWith('ERROR')) return;
+  const out = await callToolText('term_exec', { session: termSession, command: $('term-cmd').value });
+  $('term-cmd').value = '';
+  note($('term-output'), out);
+});
+
+// ---- Workers --------------------------------------------------------------
 async function refreshWorkers() {
   const list = $('workers');
   list.innerHTML = '';
@@ -140,6 +246,7 @@ $('run-workers').addEventListener('submit', async (e) => {
   await refreshWorkers();
 });
 
+// ---- Compact ---------------------------------------------------------------
 $('compact').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!invoke) return;
@@ -147,6 +254,7 @@ $('compact').addEventListener('submit', async (e) => {
   note($('compact-result'), json);
 });
 
+// ---- Notifications -----------------------------------------------------------
 $('ntfy').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!invoke) return;
@@ -175,6 +283,7 @@ $('pairing').addEventListener('submit', async (e) => {
   note($('pairing-code'), `Send this code to your bot: ${code}`);
 });
 
+// ---- Catalog ------------------------------------------------------------------
 $('catalog').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!invoke) return;
@@ -190,6 +299,16 @@ $('catalog').addEventListener('submit', async (e) => {
   note($('catalog-result'), lines.join('\n'));
 });
 
+// ---- Usage ----------------------------------------------------------------------
+$('btn-usage').addEventListener('click', async () => {
+  if (!invoke) return;
+  const report = JSON.parse(await invoke('usage_report'));
+  note($('usage-summary'),
+    `Recorded turns: ${report.turns} · estimated tokens in: ${report.input_tokens} · out: ${report.output_tokens} (chars/4 estimate)`);
+  note($('usage-csv'), report.csv);
+});
+
+applyLang('en');
 refreshProjects();
 refreshGrants();
 refreshWorkers();

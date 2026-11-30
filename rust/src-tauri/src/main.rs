@@ -15,7 +15,10 @@
 
 use cos_bridge::notify::Notifier;
 use cos_bridge::{NtfyNotifier, Pairing, TelegramNotifier};
-use cos_core::{Access, CapabilitySet, Chat, FolderGrant, Project, Store, Worker, WorkerPool};
+use cos_core::{
+    Access, CapabilitySet, Chat, FolderGrant, Project, Role, Store, Turn, TurnLog, UsageLedger,
+    Worker, WorkerPool,
+};
 use cos_mcp::ToolServer;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -32,6 +35,9 @@ struct AppState {
     ntfy_topic: Mutex<Option<String>>,
     telegram: Mutex<Option<(String, String)>>,
     pairing: Mutex<Option<Pairing>>,
+    /// Per-chat turn logs (the session recorder) and usage ledger.
+    turn_logs: Mutex<std::collections::HashMap<String, TurnLog>>,
+    usage: Mutex<UsageLedger>,
 }
 
 impl Default for AppState {
@@ -44,6 +50,8 @@ impl Default for AppState {
             ntfy_topic: Mutex::new(None),
             telegram: Mutex::new(None),
             pairing: Mutex::new(None),
+            turn_logs: Mutex::new(std::collections::HashMap::new()),
+            usage: Mutex::new(UsageLedger::new()),
         }
     }
 }
@@ -354,6 +362,101 @@ fn list_pets(dir: String) -> Vec<cos_core::Pet> {
     cos_core::catalog::discover_pets(std::path::Path::new(&dir))
 }
 
+fn parse_role(role: &str) -> Role {
+    match role {
+        "assistant" => Role::Assistant,
+        "tool" => Role::Tool,
+        "system" => Role::System,
+        _ => Role::User,
+    }
+}
+
+/// Record one turn in a chat's log (the session recorder). User and
+/// assistant turns also feed the usage ledger.
+#[tauri::command]
+fn record_turn(
+    state: State<'_, AppState>,
+    chat_id: String,
+    role: String,
+    text: String,
+    model: String,
+) -> Vec<Turn> {
+    let parsed = parse_role(&role);
+    let mut turns = Vec::new();
+    if let Ok(mut logs) = state.turn_logs.lock() {
+        let log = logs
+            .entry(chat_id.clone())
+            .or_insert_with(|| TurnLog::new(chat_id.clone()));
+        log.record(parsed, text.clone());
+        turns = log.turns.clone();
+    }
+    if parsed == Role::Assistant {
+        if let Ok(mut usage) = state.usage.lock() {
+            usage.record_exchange(&chat_id, &model, "", &text);
+        }
+    }
+    turns
+}
+
+#[tauri::command]
+fn list_turns(state: State<'_, AppState>, chat_id: String) -> Vec<Turn> {
+    state
+        .turn_logs
+        .lock()
+        .map(|logs| {
+            logs.get(&chat_id)
+                .map(|l| l.turns.clone())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn export_chat_markdown(state: State<'_, AppState>, chat_id: String, title: String) -> String {
+    state
+        .turn_logs
+        .lock()
+        .map(|logs| {
+            logs.get(&chat_id)
+                .map(|l| l.export_markdown(&title))
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+}
+
+/// Extractive summary of a chat (the Compact engine's summariser).
+#[tauri::command]
+fn summarize_chat(state: State<'_, AppState>, chat_id: String, max_sentences: usize) -> String {
+    state
+        .turn_logs
+        .lock()
+        .map(|logs| {
+            logs.get(&chat_id)
+                .map(|l| cos_core::summarize::summarize_turns(&l.turns, max_sentences))
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+}
+
+/// Usage totals as JSON: { grand, csv } for the usage panel.
+#[tauri::command]
+fn usage_report(state: State<'_, AppState>) -> String {
+    state
+        .usage
+        .lock()
+        .map(|usage| {
+            let grand = usage.grand_total();
+            serde_json::json!({
+                "turns": grand.turns,
+                "input_tokens": grand.input_tokens,
+                "output_tokens": grand.output_tokens,
+                "csv": usage.export_csv()
+            })
+            .to_string()
+        })
+        .unwrap_or_default()
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
@@ -401,7 +504,12 @@ fn main() {
             verify_pairing,
             list_plugins,
             list_skills,
-            list_pets
+            list_pets,
+            record_turn,
+            list_turns,
+            export_chat_markdown,
+            summarize_chat,
+            usage_report
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");
