@@ -12,6 +12,9 @@ pub mod checkpoint;
 pub mod recovery;
 pub mod session;
 pub mod store;
+pub mod summarize;
+pub mod turns;
+pub mod usage;
 pub mod worker;
 
 pub use capability::{Access, CapabilitySet, FolderGrant};
@@ -20,4 +23,6 @@ pub use checkpoint::Checkpoint;
 pub use recovery::{RecoveryEvent, RecoveryLog};
 pub use session::{compact_snapshot, CompactSnapshot, Goal, GoalStatus, Step};
 pub use store::{Chat, Project, Store};
+pub use turns::{Role, Turn, TurnLog};
+pub use usage::UsageLedger;
 pub use worker::{Worker, WorkerPool, WorkerStatus};
