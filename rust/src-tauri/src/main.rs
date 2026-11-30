@@ -398,7 +398,26 @@ fn record_turn(
             usage.record_exchange(&chat_id, &model, "", &text);
         }
     }
+    persist_session(&state);
     turns
+}
+
+/// Save turn logs + usage to the app data dir (they load again at
+/// startup in setup) — the recorder must survive restarts.
+fn persist_session(state: &State<'_, AppState>) {
+    let Ok(dir) = state.data_dir.lock().map(|d| d.clone()) else {
+        return;
+    };
+    if let Ok(logs) = state.turn_logs.lock() {
+        if let Ok(text) = serde_json::to_string(&*logs) {
+            let _ = std::fs::write(dir.join("turns.json"), text);
+        }
+    }
+    if let Ok(usage) = state.usage.lock() {
+        if let Ok(text) = serde_json::to_string(&*usage) {
+            let _ = std::fs::write(dir.join("usage.json"), text);
+        }
+    }
 }
 
 #[tauri::command]
@@ -536,6 +555,22 @@ fn main() {
                         for r in records {
                             caps.grant(FolderGrant::new(r.root, r.can_write, r.can_execute));
                         }
+                    }
+                }
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("turns.json")) {
+                if let Ok(logs) =
+                    serde_json::from_str::<std::collections::HashMap<String, TurnLog>>(&text)
+                {
+                    if let Ok(mut slot) = state.turn_logs.lock() {
+                        *slot = logs;
+                    }
+                }
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("usage.json")) {
+                if let Ok(usage) = serde_json::from_str::<UsageLedger>(&text) {
+                    if let Ok(mut slot) = state.usage.lock() {
+                        *slot = usage;
                     }
                 }
             }
