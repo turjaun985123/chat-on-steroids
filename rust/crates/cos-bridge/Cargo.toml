@@ -1,0 +1,11 @@
+[package]
+name = "cos-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bridges for Chat On Steroids (Rust): Chrome native messaging, ntfy/Telegram notifications"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ureq = { version = "2", features = ["json"] }

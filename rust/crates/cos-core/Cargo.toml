@@ -1,0 +1,10 @@
+[package]
+name = "cos-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core library for Chat On Steroids (Rust): capability sandbox, store, sessions, goals"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

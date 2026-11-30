@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chat On Steroids</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Chat On Steroids <span class="badge">Rust + Tauri</span></h1>
+      <label class="lang">
+        <span data-i18n="language">Language</span>
+        <select id="lang">
+          <option value="en">English</option>
+          <option value="bn">বাংলা</option>
+          <option value="de">Deutsch</option>
+          <option value="es">Español</option>
+          <option value="fr">Français</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="pt-BR">Português (BR)</option>
+          <option value="pt-PT">Português (PT)</option>
+          <option value="ru">Русский</option>
+          <option value="tr">Türkçe</option>
+          <option value="vi">Tiếng Việt</option>
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+        </select>
+      </label>
+      <span class="upd"><button id="btn-update" data-i18n="check_update">Check for updates</button> <span id="update-result"></span></span>
+    </header>
+    <nav id="tabs">
+      <button data-tab="chat" class="active" data-i18n="tab_chat">Chat</button>
+      <button data-tab="projects" data-i18n="tab_projects">Projects</button>
+      <button data-tab="tools" data-i18n="tab_tools">Tools</button>
+      <button data-tab="files">Files</button>
+      <button data-tab="terminal" data-i18n="tab_terminal">Terminal</button>
+      <button data-tab="workers" data-i18n="tab_workers">Workers</button>
+      <button data-tab="compact" data-i18n="tab_compact">Compact</button>
+      <button data-tab="notify" data-i18n="tab_notify">Notifications</button>
+      <button data-tab="catalog" data-i18n="tab_catalog">Plugins &amp; Skills</button>
+      <button data-tab="usage" data-i18n="tab_usage">Usage</button>
+    </nav>
+    <main>
+      <section data-panel="chat">
+        <h2 data-i18n="chat_title">Chat</h2>
+        <label><span data-i18n="project">Project</span> <select id="chat-project"></select></label>
+        <label><span data-i18n="chat_label">Chat</span> <select id="chat-select"></select></label>
+        <div id="turns"></div>
+        <form id="composer">
+          <input id="composer-text" data-i18n-ph="composer_ph" placeholder="Write a turn (recorded locally; sending happens via ChatGPT + MCP)" />
+          <select id="composer-role">
+            <option value="user">You</option>
+            <option value="assistant">ChatGPT</option>
+            <option value="tool">Tool</option>
+          </select>
+          <button type="submit" data-i18n="record">Record turn</button>
+        </form>
+        <div class="row">
+          <button id="btn-summarize" data-i18n="summarize">Summarize chat</button>
+          <button id="btn-export" data-i18n="export_md">Export markdown</button>
+          <button id="btn-export-html">Export HTML page</button>
+        </div>
+        <form id="chat-search">
+          <input id="search-q" placeholder="Search in this chat" />
+          <button type="submit">Search</button>
+          <span id="search-count"></span>
+        </form>
+        <pre id="chat-output"></pre>
+        <form id="add-chat">
+          <input id="c-title" placeholder="New chat title" required />
+          <input id="c-model" placeholder="Model (optional)" />
+          <button type="submit" data-i18n="add_chat">Add chat</button>
+        </form>
+      </section>
+
+      <section data-panel="projects" hidden>
+        <h2>Setup</h2>
+        <ol class="steps">
+          <li>Approve the folders a chat may touch (below) — nothing else is reachable, ever.</li>
+          <li>Run the MCP server: <code>cos-mcp</code> (stdio) or <code>cos-mcp --http 8765</code>, with <code>COS_GRANT_RW</code> / <code>COS_GRANT_RWX</code> set to those folders.</li>
+          <li>Expose it with your tunnel of choice, then in ChatGPT: Plugins → Add custom MCP server, pointing at the tunnel URL ending in <code>/mcp</code>.</li>
+          <li>Optional: pair your Telegram bot in the Notifications tab to steer from your phone.</li>
+        </ol>
+        <h2 data-i18n="projects_title">Projects &amp; approved folders</h2>
+        <ul id="projects"></ul>
+        <form id="add-project">
+          <input id="p-name" placeholder="Project name" required />
+          <input id="p-root" placeholder="Working folder" required />
+          <button type="submit" data-i18n="add_project">Add project</button>
+        </form>
+        <h3 data-i18n="grants_title">Approved folders</h3>
+        <ul id="grants"></ul>
+        <form id="grant">
+          <input id="g-root" placeholder="Folder to approve" required />
+          <label><input type="checkbox" id="g-write" /> write</label>
+          <label><input type="checkbox" id="g-exec" /> execute</label>
+          <button type="submit" data-i18n="approve">Approve folder</button>
+        </form>
+        <form id="check">
+          <input id="c-path" placeholder="Path to test" required />
+          <button type="submit" data-i18n="check_access">Can a chat read this?</button>
+        </form>
+        <p id="check-result"></p>
+      </section>
+
+      <section data-panel="tools" hidden>
+        <h2 data-i18n="tools_title">Tool tester</h2>
+        <form id="tool">
+          <select id="t-name">
+            <option>fs_list</option><option>fs_read</option><option>fs_read_range</option><option>fs_write</option>
+            <option>fs_search</option><option>fs_edit</option><option>fs_stat</option><option>fs_mkdir</option>
+            <option>fs_copy</option><option>fs_move</option><option>fs_delete</option><option>shell_run</option>
+            <option>git_status</option><option>git_diff</option><option>git_log</option><option>git_branch</option>
+            <option>git_worktree_list</option><option>checkpoint_create</option><option>checkpoint_list</option><option>checkpoint_restore</option>
+          </select>
+          <input id="t-args" placeholder='JSON arguments, e.g. {"path":"/home/you/code"}' />
+          <button type="submit" data-i18n="run_tool">Run tool</button>
+        </form>
+        <pre id="tool-result"></pre>
+      </section>
+
+      <section data-panel="files" hidden>
+        <h2>Files dock</h2>
+        <form id="files-open">
+          <input id="files-path" placeholder="Approved folder to browse" required />
+          <button type="submit">List</button>
+        </form>
+        <ul id="files-list"></ul>
+        <pre id="files-content"></pre>
+      </section>
+
+      <section data-panel="terminal" hidden>
+        <h2 data-i18n="terminal_title">Terminal dock</h2>
+        <form id="term-open">
+          <input id="term-cwd" placeholder="Folder (execute-approved)" required />
+          <button type="submit" data-i18n="open_term">Open terminal</button>
+        </form>
+        <form id="term-exec">
+          <input id="term-cmd" placeholder="Command (cd works)" required />
+          <button type="submit" data-i18n="run">Run</button>
+        </form>
+        <pre id="term-output"></pre>
+      </section>
+
+      <section data-panel="workers" hidden>
+        <h2 data-i18n="workers_title">Workers</h2>
+        <ul id="workers"></ul>
+        <form id="add-worker">
+          <input id="w-name" placeholder="Worker name" required />
+          <input id="w-brief" placeholder="Brief" required />
+          <input id="w-commands" placeholder="Commands, separated by ;" />
+          <button type="submit" data-i18n="add_worker">Add worker</button>
+        </form>
+        <form id="run-workers">
+          <input id="w-cwd" placeholder="Working folder (execute-approved)" required />
+          <button type="submit" data-i18n="run_workers">Run queued workers</button>
+        </form>
+        <p id="workers-status"></p>
+      </section>
+
+      <section data-panel="compact" hidden>
+        <h2>Compact &amp; Resume</h2>
+        <form id="compact">
+          <input id="cp-chat" placeholder="Chat id" required />
+          <input id="cp-summary" placeholder="Session summary" required />
+          <button type="submit" data-i18n="build_snapshot">Build snapshot</button>
+        </form>
+        <pre id="compact-result"></pre>
+      </section>
+
+      <section data-panel="notify" hidden>
+        <h2 data-i18n="notify_title">Phone notifications</h2>
+        <form id="ntfy">
+          <input id="n-topic" placeholder="ntfy topic" required />
+          <button type="submit">Use ntfy topic</button>
+        </form>
+        <form id="telegram">
+          <input id="tg-token" placeholder="Bot token from @BotFather" required />
+          <input id="tg-chat" placeholder="Your chat id" required />
+          <button type="submit">Use Telegram bot</button>
+        </form>
+        <form id="notify-test">
+          <input id="nt-title" placeholder="Test title" value="Chat finished" required />
+          <button type="submit" data-i18n="send_test">Send test notification</button>
+        </form>
+        <p id="notify-result"></p>
+        <form id="pairing">
+          <button type="submit" data-i18n="pairing">Show pairing code</button>
+          <span id="pairing-code"></span>
+        </form>
+        <form id="tg-poll">
+          <button type="submit" data-i18n="poll_tg">Poll Telegram commands</button>
+        </form>
+        <pre id="tg-poll-result"></pre>
+        <form id="notify-settings">
+          <label><input type="checkbox" id="set-details" /> Include chat details in notifications (off = titles only, more private)</label>
+          <button type="submit">Save notification settings</button>
+        </form>
+      </section>
+
+      <section data-panel="catalog" hidden>
+        <h2 data-i18n="catalog_title">Plugins, skills &amp; pets</h2>
+        <form id="catalog">
+          <input id="cat-dir" placeholder="Directory to scan" required />
+          <button type="submit" data-i18n="scan">Scan</button>
+        </form>
+        <pre id="catalog-result"></pre>
+        <form id="skill-invoke">
+          <input id="sk-name" placeholder="Skill folder name" required />
+          <button type="submit" data-i18n="invoke_skill">Invoke skill</button>
+        </form>
+        <pre id="skill-result"></pre>
+      </section>
+
+      <section data-panel="usage" hidden>
+        <h2 data-i18n="usage_title">Usage</h2>
+        <p id="usage-summary"></p>
+        <pre id="usage-csv"></pre>
+        <button id="btn-usage" data-i18n="refresh">Refresh</button>
+      </section>
+    </main>
+    <script src="locales.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>
