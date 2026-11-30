@@ -11,10 +11,12 @@
 //! - [`pairing`]: the short code flow that links a Telegram bot or a
 //!   browser to this machine.
 
+pub mod codex;
 pub mod native_messaging;
 pub mod notify;
 pub mod pairing;
 pub mod updates;
 
+pub use codex::{OutboundQueue, TurnTracker};
 pub use notify::{NtfyNotifier, RemoteCommand, TelegramNotifier};
 pub use pairing::Pairing;

@@ -38,7 +38,7 @@ impl InputHistory {
     }
 
     /// Step to the previous (older) entry, shell-style.
-    pub fn prev(&mut self) -> Option<&str> {
+    pub fn older(&mut self) -> Option<&str> {
         if self.entries.is_empty() {
             return None;
         }
@@ -53,7 +53,7 @@ impl InputHistory {
 
     /// Step to the next (newer) entry; past the newest returns None
     /// and resets navigation.
-    pub fn next(&mut self) -> Option<&str> {
+    pub fn newer(&mut self) -> Option<&str> {
         let cursor = self.cursor?;
         if cursor + 1 >= self.entries.len() {
             self.cursor = None;
@@ -133,12 +133,12 @@ mod tests {
         history.push("second");
         history.push("  ");
         assert_eq!(history.len(), 2);
-        assert_eq!(history.prev(), Some("second"));
-        assert_eq!(history.prev(), Some("first"));
-        assert_eq!(history.prev(), Some("first"));
-        assert_eq!(history.next(), Some("second"));
-        assert_eq!(history.next(), None);
-        assert_eq!(history.prev(), Some("second"));
+        assert_eq!(history.older(), Some("second"));
+        assert_eq!(history.older(), Some("first"));
+        assert_eq!(history.older(), Some("first"));
+        assert_eq!(history.newer(), Some("second"));
+        assert_eq!(history.newer(), None);
+        assert_eq!(history.older(), Some("second"));
     }
 
     #[test]
