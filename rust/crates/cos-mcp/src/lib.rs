@@ -28,6 +28,10 @@ const SKIP_DIRS: [&str; 4] = [".git", "target", "node_modules", checkpoint::CHEC
 pub struct ToolServer {
     caps: CapabilitySet,
     server_name: String,
+    /// Open terminal sessions: id -> working folder. A terminal is a
+    /// durable cwd + environment identity; commands run in it one at
+    /// a time, like the upstream workspace terminal.
+    terms: std::sync::Mutex<std::collections::HashMap<String, PathBuf>>,
 }
 
 impl ToolServer {
@@ -35,6 +39,7 @@ impl ToolServer {
         Self {
             caps,
             server_name: "chat-on-steroids-rust".to_string(),
+            terms: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -172,6 +177,137 @@ impl ToolServer {
                 let fmt = format!("--max-count={n}");
                 self.git(args, &["log", "--oneline", &fmt])
             }
+            "fs_stat" => {
+                let path = arg_str(args, "path")?;
+                self.require(&path, Access::Read)?;
+                let meta = std::fs::metadata(&path).map_err(|e| format!("stat failed: {e}"))?;
+                Ok(format!(
+                    "type={} bytes={} readonly={}",
+                    if meta.is_dir() { "dir" } else { "file" },
+                    meta.len(),
+                    meta.permissions().readonly()
+                ))
+            }
+            "fs_mkdir" => {
+                let path = arg_str(args, "path")?;
+                self.require(&path, Access::Write)?;
+                std::fs::create_dir_all(&path).map_err(|e| format!("mkdir failed: {e}"))?;
+                Ok(format!("created {path}"))
+            }
+            "fs_delete" => {
+                let path = arg_str(args, "path")?;
+                self.require(&path, Access::Write)?;
+                let recursive = args
+                    .get("recursive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let meta = std::fs::metadata(&path).map_err(|e| format!("delete failed: {e}"))?;
+                if meta.is_dir() {
+                    if recursive {
+                        std::fs::remove_dir_all(&path)
+                    } else {
+                        std::fs::remove_dir(&path)
+                    }
+                } else {
+                    std::fs::remove_file(&path)
+                }
+                .map_err(|e| format!("delete failed: {e}"))?;
+                Ok(format!("deleted {path}"))
+            }
+            "fs_copy" => {
+                let from = arg_str(args, "from")?;
+                let to = arg_str(args, "to")?;
+                self.require(&from, Access::Read)?;
+                self.require(&to, Access::Write)?;
+                let n = std::fs::copy(&from, &to).map_err(|e| format!("copy failed: {e}"))?;
+                Ok(format!("copied {n} bytes"))
+            }
+            "fs_move" => {
+                let from = arg_str(args, "from")?;
+                let to = arg_str(args, "to")?;
+                self.require(&from, Access::Write)?;
+                self.require(&to, Access::Write)?;
+                std::fs::rename(&from, &to).map_err(|e| format!("move failed: {e}"))?;
+                Ok(format!("moved {from} -> {to}"))
+            }
+            "fs_read_range" => {
+                let path = arg_str(args, "path")?;
+                self.require(&path, Access::Read)?;
+                let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(200)
+                    .min(5000) as usize;
+                let text =
+                    std::fs::read_to_string(&path).map_err(|e| format!("read failed: {e}"))?;
+                let lines: Vec<&str> = text.lines().collect();
+                let slice = lines
+                    .iter()
+                    .skip(offset)
+                    .take(limit)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                Ok(slice.join("\n"))
+            }
+            "term_open" => {
+                let cwd = arg_str(args, "cwd")?;
+                self.require(&cwd, Access::Execute)?;
+                let id = format!(
+                    "term-{}",
+                    self.terms.lock().map(|t| t.len() + 1).unwrap_or(1)
+                );
+                if let Ok(mut terms) = self.terms.lock() {
+                    terms.insert(id.clone(), PathBuf::from(&cwd));
+                }
+                Ok(id)
+            }
+            "term_exec" => {
+                let id = arg_str(args, "session")?;
+                let command = arg_str(args, "command")?;
+                let cwd = {
+                    let terms = self.terms.lock().map_err(|_| "terminal lock poisoned")?;
+                    terms
+                        .get(&id)
+                        .cloned()
+                        .ok_or_else(|| format!("unknown terminal: {id}"))?
+                };
+                // `cd` inside a terminal moves that terminal, like a real shell.
+                if let Some(rest) = command.trim().strip_prefix("cd ") {
+                    let target = cwd.join(rest.trim());
+                    self.require(target.to_string_lossy().as_ref(), Access::Execute)?;
+                    let canon = target
+                        .canonicalize()
+                        .map_err(|e| format!("cd failed: {e}"))?;
+                    if let Ok(mut terms) = self.terms.lock() {
+                        terms.insert(id, canon.clone());
+                    }
+                    return Ok(format!("cwd: {}", canon.display()));
+                }
+                run_shell(&command, &cwd, 30)
+            }
+            "term_close" => {
+                let id = arg_str(args, "session")?;
+                if let Ok(mut terms) = self.terms.lock() {
+                    terms.remove(&id);
+                }
+                Ok(format!("closed {id}"))
+            }
+            "git_branch" => self.git(args, &["branch", "--format=%(refname:short)"]),
+            "git_worktree_list" => self.git(args, &["worktree", "list", "--porcelain"]),
+            "git_worktree_add" => {
+                let cwd = arg_str(args, "cwd")?;
+                let path = arg_str(args, "path")?;
+                let branch = arg_str(args, "branch")?;
+                self.require(&path, Access::Write)?;
+                self.git_raw(&cwd, &["worktree", "add", &path, &branch])
+            }
+            "git_worktree_remove" => {
+                let cwd = arg_str(args, "cwd")?;
+                let path = arg_str(args, "path")?;
+                self.require(&path, Access::Write)?;
+                self.git_raw(&cwd, &["worktree", "remove", &path])
+            }
             "checkpoint_create" => {
                 let path = arg_str(args, "path")?;
                 let id = arg_str(args, "id")?;
@@ -203,10 +339,14 @@ impl ToolServer {
 
     fn git(&self, args: &Value, git_args: &[&str]) -> Result<String, String> {
         let cwd = arg_str(args, "cwd")?;
-        self.require(&cwd, Access::Execute)?;
+        self.git_raw(&cwd, git_args)
+    }
+
+    fn git_raw(&self, cwd: &str, git_args: &[&str]) -> Result<String, String> {
+        self.require(cwd, Access::Execute)?;
         let out = Command::new("git")
             .args(git_args)
-            .current_dir(&cwd)
+            .current_dir(cwd)
             .output()
             .map_err(|e| format!("git failed to start: {e}"))?;
         let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -331,8 +471,50 @@ fn tool_definitions() -> Value {
         { "name": "git_log", "description": "Recent git history (oneline) of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "count": { "type": "integer" } }), json!(["cwd"])) },
         { "name": "checkpoint_create", "description": "Snapshot a folder approved for writing into a named checkpoint.", "inputSchema": obj(json!({ "path": { "type": "string" }, "id": { "type": "string" } }), json!(["path", "id"])) },
         { "name": "checkpoint_list", "description": "List checkpoints of an approved folder.", "inputSchema": obj(path.clone(), json!(["path"])) },
-        { "name": "checkpoint_restore", "description": "Restore a checkpoint over a folder approved for writing.", "inputSchema": obj(json!({ "path": { "type": "string" }, "id": { "type": "string" } }), json!(["path", "id"])) }
+        { "name": "checkpoint_restore", "description": "Restore a checkpoint over a folder approved for writing.", "inputSchema": obj(json!({ "path": { "type": "string" }, "id": { "type": "string" } }), json!(["path", "id"])) },
+        { "name": "fs_stat", "description": "Type and size of a path inside an approved folder.", "inputSchema": obj(path.clone(), json!(["path"])) },
+        { "name": "fs_mkdir", "description": "Create a directory (with parents) inside a folder approved for writing.", "inputSchema": obj(path.clone(), json!(["path"])) },
+        { "name": "fs_delete", "description": "Delete a file, an empty directory, or (recursive=true) a whole tree inside a folder approved for writing.", "inputSchema": obj(json!({ "path": { "type": "string" }, "recursive": { "type": "boolean" } }), json!(["path"])) },
+        { "name": "fs_copy", "description": "Copy a file between approved folders.", "inputSchema": obj(json!({ "from": { "type": "string" }, "to": { "type": "string" } }), json!(["from", "to"])) },
+        { "name": "fs_move", "description": "Move or rename a file inside folders approved for writing.", "inputSchema": obj(json!({ "from": { "type": "string" }, "to": { "type": "string" } }), json!(["from", "to"])) },
+        { "name": "fs_read_range", "description": "Read a line range of a text file inside an approved folder.", "inputSchema": obj(json!({ "path": { "type": "string" }, "offset": { "type": "integer" }, "limit": { "type": "integer" } }), json!(["path"])) },
+        { "name": "term_open", "description": "Open a durable terminal session in a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "term_exec", "description": "Run a command in an open terminal session (cd moves the session).", "inputSchema": obj(json!({ "session": { "type": "string" }, "command": { "type": "string" } }), json!(["session", "command"])) },
+        { "name": "term_close", "description": "Close a terminal session.", "inputSchema": obj(json!({ "session": { "type": "string" } }), json!(["session"])) },
+        { "name": "git_branch", "description": "List branches of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "git_worktree_list", "description": "List git worktrees of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "git_worktree_add", "description": "Add a git worktree (path needs a write grant, repo an execute grant).", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "path": { "type": "string" }, "branch": { "type": "string" } }), json!(["cwd", "path", "branch"])) },
+        { "name": "git_worktree_remove", "description": "Remove a git worktree.", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "path": { "type": "string" } }), json!(["cwd", "path"])) }
     ])
+}
+
+/// Minimal streamable-HTTP transport: takes one raw HTTP request,
+/// runs its body as a JSON-RPC line, returns the raw HTTP response.
+/// Only `POST /mcp` is served; everything else is a 404. The binary
+/// (main.rs) is a thin socket loop around this, so the transport is
+/// unit-testable without sockets.
+pub fn handle_http_request(server: &ToolServer, request: &str) -> String {
+    let mut parts = request.splitn(2, "\r\n\r\n");
+    let head = parts.next().unwrap_or("");
+    let body = parts.next().unwrap_or("");
+    let first_line = head.lines().next().unwrap_or("");
+    if !first_line.starts_with("POST /mcp") {
+        return http_response(404, "application/json", "{\"error\":\"not found\"}");
+    }
+    let response = server.handle_line(body.trim());
+    http_response(200, "application/json", &response)
+}
+
+fn http_response(status: u16, content_type: &str, body: &str) -> String {
+    let reason = match status {
+        200 => "OK",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    format!(
+        "HTTP/1.1 {status} {reason}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
 }
 
 fn ok_response(id: Value, result: Value) -> String {
@@ -490,6 +672,99 @@ mod tests {
             "v1"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fs_extended_tools_work() {
+        let dir = temp_dir("ext");
+        let server = server_with(&dir, true, false);
+        let sub = dir.join("sub");
+        let mk = call(
+            &server,
+            "fs_mkdir",
+            json!({ "path": sub.to_string_lossy() }),
+        );
+        assert_eq!(mk["result"]["isError"], false);
+        fs::write(sub.join("f.txt"), "l1\nl2\nl3\nl4").expect("fixture");
+        let range = call(
+            &server,
+            "fs_read_range",
+            json!({ "path": sub.join("f.txt").to_string_lossy(), "offset": 1, "limit": 2 }),
+        );
+        assert_eq!(range["result"]["content"][0]["text"], "l2\nl3");
+        let copied = dir.join("copy.txt");
+        let cp = call(
+            &server,
+            "fs_copy",
+            json!({ "from": sub.join("f.txt").to_string_lossy(), "to": copied.to_string_lossy() }),
+        );
+        assert_eq!(cp["result"]["isError"], false);
+        let stat = call(
+            &server,
+            "fs_stat",
+            json!({ "path": copied.to_string_lossy() }),
+        );
+        assert!(stat["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .contains("type=file"));
+        let del = call(
+            &server,
+            "fs_delete",
+            json!({ "path": copied.to_string_lossy() }),
+        );
+        assert_eq!(del["result"]["isError"], false);
+        assert!(!copied.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn terminal_session_keeps_cwd() {
+        let dir = temp_dir("term");
+        let server = server_with(&dir, true, true);
+        fs::create_dir_all(dir.join("inner")).expect("mkdir inner");
+        let open = call(
+            &server,
+            "term_open",
+            json!({ "cwd": dir.to_string_lossy() }),
+        );
+        let id = open["result"]["content"][0]["text"]
+            .as_str()
+            .expect("id")
+            .to_string();
+        let cd = call(
+            &server,
+            "term_exec",
+            json!({ "session": id, "command": "cd inner" }),
+        );
+        assert_eq!(cd["result"]["isError"], false);
+        let pwd = call(
+            &server,
+            "term_exec",
+            json!({ "session": id, "command": "pwd" }),
+        );
+        assert!(pwd["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .contains("inner"));
+        let bad = call(
+            &server,
+            "term_exec",
+            json!({ "session": "nope", "command": "pwd" }),
+        );
+        assert_eq!(bad["result"]["isError"], true);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn http_transport_serves_mcp_post() {
+        let server = ToolServer::new(CapabilitySet::new());
+        let req = "POST /mcp HTTP/1.1\r\nhost: localhost\r\ncontent-length: 40\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}";
+        let res = handle_http_request(&server, req);
+        assert!(res.starts_with("HTTP/1.1 200 OK"));
+        assert!(res.contains("\"id\":5"));
+        let not_found = handle_http_request(&server, "GET / HTTP/1.1\r\n\r\n");
+        assert!(not_found.starts_with("HTTP/1.1 404"));
     }
 
     #[test]
