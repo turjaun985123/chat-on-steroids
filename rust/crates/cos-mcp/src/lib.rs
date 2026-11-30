@@ -117,6 +117,52 @@ impl ToolServer {
                 names.sort();
                 Ok(names.join("\n"))
             }
+            "fs_glob" => {
+                let path = arg_str(args, "path")?;
+                let pattern = arg_str(args, "pattern")?;
+                self.require(&path, Access::Read)?;
+                let mut files = Vec::new();
+                collect_files(Path::new(&path), &mut files);
+                let mut hits: Vec<String> = files
+                    .iter()
+                    .filter(|f| glob_match(&pattern, &f.to_string_lossy()))
+                    .map(|f| f.to_string_lossy().into_owned())
+                    .collect();
+                hits.sort();
+                hits.truncate(500);
+                Ok(hits.join("\n"))
+            }
+            "fs_tree" => {
+                let path = arg_str(args, "path")?;
+                self.require(&path, Access::Read)?;
+                let max_depth = args
+                    .get("depth")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(3)
+                    .min(8) as usize;
+                let mut out = Vec::new();
+                tree_walk(Path::new(&path), 0, max_depth, &mut out);
+                Ok(out.join("\n"))
+            }
+            "desktop_act" => {
+                let cwd = arg_str(args, "cwd")?;
+                self.require(&cwd, Access::Execute)?;
+                let action = cos_bridge::computer::parse_action(args)?;
+                let argv = cos_bridge::computer::xdotool_args(&action);
+                let out = Command::new("xdotool")
+                    .args(&argv)
+                    .current_dir(&cwd)
+                    .output()
+                    .map_err(|e| format!("xdotool unavailable: {e}"))?;
+                if out.status.success() {
+                    Ok(format!("desktop action done: {}", argv.join(" ")))
+                } else {
+                    Err(format!(
+                        "xdotool failed: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ))
+                }
+            }
             "fs_search" => {
                 let path = arg_str(args, "path")?;
                 let query = arg_str(args, "query")?;
@@ -435,6 +481,58 @@ impl ToolServer {
 }
 
 /// Recursively collect files under `dir`, skipping VCS/vendor dirs.
+/// Minimal glob match: `*` matches any run (including `/`),
+/// `?` matches one character. Anchored at both ends.
+fn glob_match(pattern: &str, text: &str) -> bool {
+    fn inner(p: &[char], t: &[char]) -> bool {
+        if p.is_empty() {
+            return t.is_empty();
+        }
+        match p[0] {
+            '*' => {
+                for skip in 0..=t.len() {
+                    if inner(&p[1..], &t[skip..]) {
+                        return true;
+                    }
+                }
+                false
+            }
+            '?' => !t.is_empty() && inner(&p[1..], &t[1..]),
+            c => !t.is_empty() && t[0] == c && inner(&p[1..], &t[1..]),
+        }
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    inner(&p, &t)
+}
+
+/// Indented directory tree walk for `fs_tree`.
+fn tree_walk(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<String>) {
+    if depth > max_depth || out.len() > 1000 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if path.is_dir() {
+            if SKIP_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            out.push(format!("{}{}/", "  ".repeat(depth), name));
+            tree_walk(&path, depth + 1, max_depth, out);
+        } else {
+            out.push(format!("{}{}", "  ".repeat(depth), name));
+        }
+    }
+}
+
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -528,6 +626,9 @@ fn tool_definitions() -> Value {
         { "name": "fs_read", "description": "Read a text file inside an approved folder.", "inputSchema": obj(path.clone(), json!(["path"])) },
         { "name": "fs_write", "description": "Write a text file inside a folder approved for writing.", "inputSchema": obj(json!({ "path": { "type": "string" }, "content": { "type": "string" } }), json!(["path", "content"])) },
         { "name": "fs_list", "description": "List entries of a directory inside an approved folder.", "inputSchema": obj(path.clone(), json!(["path"])) },
+        { "name": "fs_glob", "description": "Find files matching a glob pattern (* and ?) under an approved folder.", "inputSchema": obj(json!({ "path": { "type": "string" }, "pattern": { "type": "string" } }), json!(["path", "pattern"])) },
+        { "name": "fs_tree", "description": "Print a directory tree (depth-capped) inside an approved folder.", "inputSchema": obj(json!({ "path": { "type": "string" }, "depth": { "type": "integer" } }), json!(["path"])) },
+        { "name": "desktop_act", "description": "Perform a desktop action via xdotool (click/type/key/move/scroll), run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "kind": { "type": "string" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "text": { "type": "string" }, "chord": { "type": "string" }, "clicks": { "type": "integer" }, "button": { "type": "integer" } }), json!(["cwd", "kind"])) },
         { "name": "fs_search", "description": "Search text across files inside an approved folder.", "inputSchema": obj(json!({ "path": { "type": "string" }, "query": { "type": "string" } }), json!(["path", "query"])) },
         { "name": "fs_edit", "description": "Replace exact text in a file inside a folder approved for writing.", "inputSchema": obj(json!({ "path": { "type": "string" }, "old": { "type": "string" }, "new": { "type": "string" } }), json!(["path", "old", "new"])) },
         { "name": "shell_run", "description": "Run a shell command in a folder approved for execution. Returns exit code and combined output.", "inputSchema": obj(json!({ "command": { "type": "string" }, "cwd": { "type": "string" }, "timeout_secs": { "type": "integer" } }), json!(["command", "cwd"])) },
