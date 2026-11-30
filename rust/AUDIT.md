@@ -139,3 +139,36 @@ measured share grows wave by wave. The remaining frontier, in
 order: live ChatGPT session depth (needs the owner's session),
 computer control (needs a display), renderer surface long tail,
 test porting.
+
+## Re-measure after Waves 15–18 (2026-11-30, all CI-green; merged to main)
+
+Owner re-issued: "complete this rewrite complete end to end" and
+"merge to main". Waves 15–18 ran (CI runs 46388239926 incl. the
+Wave 15 clippy fix round, 46388479958, 46388884416 — all success),
+the branch was merged to `main` twice (merge heads `a9a476c3`,
+then the final sync), and **rust-v0.4.0** was released (run
+`46389124762` success; .deb 3,738,690 B, AppImage 87,304,696 B,
+read-back verified).
+
+| Measure | After W14 | After W18 | Upstream |
+|---|---:|---:|---:|
+| Rebuild total lines | 5,514 | **6,188** | 413,841 |
+| Share of app code / codebase | 3.84% / 1.33% | **4.31% / 1.50%** | — |
+| Tests (CI-counted) | 68 | **78** | 8,831 cases |
+| MCP tools | 25 | **28** (+3 Linux desktop) | ~40 |
+
+Added: the notification policy engine (event → decision, stuck
+threshold, quiet-by-default rules) and HTML page export; Linux
+desktop tools (screenshot fallback chain grim/scrot/maim/import,
+xrandr screen size, xdotool active window — parsers tested,
+everything grant-gated); the Files dock, in-chat search with
+highlighted matches and persisted per-turn bookmarks; and the
+first integration tests (full Compact flow; MCP protocol flow
+including a grant denial).
+
+What remains is unchanged in kind and is stated without
+decoration: live ChatGPT session automation verified against a
+real session (owner's), desktop control beyond read-only probes,
+the renderer's remaining surface long tail, and the test-porting
+mass. Those are the honest frontiers; everything else in the
+upstream architecture now exists in Rust, on `main`, CI-green.
