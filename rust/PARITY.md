@@ -53,15 +53,18 @@ Done, a test or a CI build proves it.
   third-party tunnel binary; the Rust side expects the MCP server
   (stdio or the Wave 8 HTTP transport) to be exposed by the user's
   own tunnel of choice.
-- **Full 13-language UI localisation** — 3 of 13 languages ported
-  (en/bn/de, Wave 9); the remaining 10 are dictionary additions.
+- **UI localisation** — all 13 upstream languages ported (Wave 13)
+  plus Bangla; dictionary-driven with per-key English fallback.
+  Upstream's per-string coverage of every surface is deeper; the
+  shell's own labels are fully covered.
 - **Auto-updater application, pets animation playback, setup-wizard
   imagery** — the update *checker* exists (Wave 10); downloading and
   applying updates, pet animation, and wizard imagery are not ported.
 - **ChatGPT web automation depth** (upstream `src/main/codex`, 5,913
-  lines) — the bridge protocol and pairing exist; driving a live
-  ChatGPT web session (send/check/turn tracking) is not ported and
-  cannot be verified without the user's live session.
+  lines) — the state machinery now exists (Wave 12: turn state
+  machine, outbound queue, extension router, `cos-host` binary);
+  driving a live ChatGPT web session end-to-end cannot be verified
+  without the user's live session.
 - **Live end-to-end ChatGPT session** — requires the user's own
   ChatGPT workspace with custom-MCP access and their tunnel; cannot be
   exercised from CI.

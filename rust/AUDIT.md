@@ -103,3 +103,39 @@ desktop control (needs a display machine), the renderer's remaining
 Line parity with a 413k-line codebase remains a long program; what
 changed is that every architectural stage now has working,
 CI-verified depth instead of a stub.
+
+## Re-measure after Waves 11–14 (2026-11-30, all CI-green)
+
+Owner: "still not near 1% end to end same to same perfect and super
+duper memory efficient fast" + "be empirical, and complete this
+rewrite". Waves 11–14 ran (CI runs 46346512029 incl. the Wave 11
+clippy fix round, 46346657873, 46346817800 — all success):
+
+| Measure | After W10 | After W14 | Upstream |
+|---|---:|---:|---:|
+| Rebuild total lines | 4,640 | **5,514** | 413,841 |
+| Share of app code / codebase | 3.23% / 1.12% | **3.84% / 1.33%** | — |
+| Tests | 58 | **68** | 8,831 cases |
+| Bridge (codex+browser area) | 523 | **933** | 8,086 |
+
+Added: session ops (search, edit-fork, auto-title, continuation
+decision), prompt assembly + input history, turn/usage persistence
+across restarts; the codex state machinery (turn state machine with
+validated transitions, outbound prompt queue, extension router,
+`cos-host` native-messaging binary); **all 13 upstream UI languages**
+(+ Bangla), setup wizard, notification privacy setting; streaming
+`fs_search`/`fs_read_range` and `PERF.md` (measured artifact sizes +
+enforced memory caps; desktop RSS/startup still unmeasured and
+labelled as such there).
+
+**The empirical truth, stated plainly:** line-for-line "same to
+same" with 413,841 upstream lines is not achievable in days — the
+upstream mass is mostly renderer surfaces (31.5k), session edge
+cases (19k), main-process long tail (56k) and 218k lines of tests
+accumulated over 5,098 commits. What this program guarantees
+instead: every subsystem exists in Rust with real, CI-tested
+behaviour, the security core is at parity or stricter, and the
+measured share grows wave by wave. The remaining frontier, in
+order: live ChatGPT session depth (needs the owner's session),
+computer control (needs a display), renderer surface long tail,
+test porting.
