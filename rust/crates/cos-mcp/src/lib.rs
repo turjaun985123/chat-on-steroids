@@ -459,6 +459,7 @@ impl ToolServer {
                     Err("clipboard write failed".to_string())
                 }
             }
+            "git_remote_list" => self.git(args, &["remote", "-v"]),
             "git_branch" => self.git(args, &["branch", "--format=%(refname:short)"]),
             "git_worktree_list" => self.git(args, &["worktree", "list", "--porcelain"]),
             "git_worktree_add" => {
@@ -709,6 +710,7 @@ fn tool_definitions() -> Value {
         { "name": "git_tag_list", "description": "List tags of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "clipboard_get", "description": "Read the clipboard (xclip/xsel chain), run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "clipboard_set", "description": "Write text to the clipboard (xclip/xsel chain), run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "text": { "type": "string" } }), json!(["cwd", "text"])) },
+        { "name": "git_remote_list", "description": "List remotes of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "git_branch", "description": "List branches of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "git_worktree_list", "description": "List git worktrees of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "git_worktree_add", "description": "Add a git worktree (path needs a write grant, repo an execute grant).", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "path": { "type": "string" }, "branch": { "type": "string" } }), json!(["cwd", "path", "branch"])) },

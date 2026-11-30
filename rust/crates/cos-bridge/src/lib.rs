@@ -15,6 +15,7 @@ pub mod codex;
 pub mod computer;
 pub mod native_messaging;
 pub mod notify;
+pub mod page;
 pub mod pairing;
 pub mod tunnel;
 pub mod updates;
