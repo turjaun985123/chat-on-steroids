@@ -147,11 +147,15 @@ mod tests {
 
     #[test]
     fn master_switch_and_toggles_gate() {
-        let mut policy = NotifyPolicy::default();
-        policy.enabled = false;
+        let policy = NotifyPolicy {
+            enabled: false,
+            ..NotifyPolicy::default()
+        };
         assert!(decide(&policy, &SessionEvent::ChatFinished { chat: "A".into() }).is_none());
-        let mut policy = NotifyPolicy::default();
-        policy.on_finish = false;
+        let policy = NotifyPolicy {
+            on_finish: false,
+            ..NotifyPolicy::default()
+        };
         assert!(decide(&policy, &SessionEvent::ChatFinished { chat: "A".into() }).is_none());
     }
 

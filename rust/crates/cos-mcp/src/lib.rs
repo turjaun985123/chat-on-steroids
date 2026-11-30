@@ -10,6 +10,8 @@
 //! `shell_run`, `git_status`, `git_diff`, `git_log`,
 //! `checkpoint_create`, `checkpoint_list`, `checkpoint_restore`.
 
+pub mod desktop;
+
 use cos_core::{checkpoint, Access, CapabilitySet};
 use serde_json::{json, Value};
 use std::io::{BufRead, Read};
@@ -297,6 +299,65 @@ impl ToolServer {
                 }
                 Ok(format!("closed {id}"))
             }
+            "desktop_screenshot" => {
+                let path = arg_str(args, "path")?;
+                self.require(&path, Access::Write)?;
+                let parent = Path::new(&path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.require(&parent, Access::Execute)?;
+                let path_env = std::env::var("PATH").unwrap_or_default();
+                let Some((tool, template)) = desktop::available_screenshot_tool(&path_env) else {
+                    return Err(
+                        "no screenshot tool installed (need one of: grim, scrot, maim, import)"
+                            .to_string(),
+                    );
+                };
+                let argv: Vec<String> = template
+                    .iter()
+                    .map(|a| a.replace("{path}", &path))
+                    .collect();
+                let out = Command::new(tool)
+                    .args(&argv)
+                    .output()
+                    .map_err(|e| format!("screenshot failed to start: {e}"))?;
+                if !out.status.success() {
+                    return Err(format!(
+                        "screenshot tool {tool} failed: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ));
+                }
+                let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                Ok(format!(
+                    "screenshot saved to {path} ({bytes} bytes, via {tool})"
+                ))
+            }
+            "desktop_screen_size" => {
+                let cwd = arg_str(args, "cwd")?;
+                self.require(&cwd, Access::Execute)?;
+                let out = Command::new("xrandr")
+                    .current_dir(&cwd)
+                    .output()
+                    .map_err(|e| format!("xrandr unavailable: {e}"))?;
+                match desktop::parse_xrandr_size(&String::from_utf8_lossy(&out.stdout)) {
+                    Some((w, h)) => Ok(format!("{w}x{h}")),
+                    None => Err("could not parse screen size from xrandr".to_string()),
+                }
+            }
+            "desktop_active_window" => {
+                let cwd = arg_str(args, "cwd")?;
+                self.require(&cwd, Access::Execute)?;
+                let out = Command::new("xdotool")
+                    .args(["getactivewindow", "getwindowname"])
+                    .current_dir(&cwd)
+                    .output()
+                    .map_err(|e| format!("xdotool unavailable: {e}"))?;
+                match desktop::parse_active_window(&String::from_utf8_lossy(&out.stdout)) {
+                    Some(name) => Ok(name),
+                    None => Err("no active window reported".to_string()),
+                }
+            }
             "git_branch" => self.git(args, &["branch", "--format=%(refname:short)"]),
             "git_worktree_list" => self.git(args, &["worktree", "list", "--porcelain"]),
             "git_worktree_add" => {
@@ -485,6 +546,9 @@ fn tool_definitions() -> Value {
         { "name": "term_open", "description": "Open a durable terminal session in a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "term_exec", "description": "Run a command in an open terminal session (cd moves the session).", "inputSchema": obj(json!({ "session": { "type": "string" }, "command": { "type": "string" } }), json!(["session", "command"])) },
         { "name": "term_close", "description": "Close a terminal session.", "inputSchema": obj(json!({ "session": { "type": "string" } }), json!(["session"])) },
+        { "name": "desktop_screenshot", "description": "Take a screenshot (Linux: grim/scrot/maim/import chain) saved inside a folder approved for writing.", "inputSchema": obj(path.clone(), json!(["path"])) },
+        { "name": "desktop_screen_size", "description": "Current screen size via xrandr, run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "desktop_active_window", "description": "Title of the active window via xdotool, run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "git_branch", "description": "List branches of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "git_worktree_list", "description": "List git worktrees of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "git_worktree_add", "description": "Add a git worktree (path needs a write grant, repo an execute grant).", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "path": { "type": "string" }, "branch": { "type": "string" } }), json!(["cwd", "path", "branch"])) },
