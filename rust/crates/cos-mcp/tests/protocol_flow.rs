@@ -33,10 +33,10 @@ fn protocol_flow_with_grants_and_denial() {
     let init = call(&server, 1, "initialize", json!({}));
     assert!(init["result"]["serverInfo"]["name"].is_string());
 
-    // tools/list: the full 28-tool surface (25 + 3 desktop).
+    // tools/list: the full 31-tool surface (28 + glob/tree/desktop_act).
     let list = call(&server, 2, "tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 28, "expected the full tool surface");
+    assert_eq!(tools.len(), 31, "expected the full tool surface");
 
     // granted write + read round-trip
     let file = format!("{dir_str}/note.txt");

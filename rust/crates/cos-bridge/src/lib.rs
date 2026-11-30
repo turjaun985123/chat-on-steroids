@@ -12,9 +12,11 @@
 //!   browser to this machine.
 
 pub mod codex;
+pub mod computer;
 pub mod native_messaging;
 pub mod notify;
 pub mod pairing;
+pub mod tunnel;
 pub mod updates;
 
 pub use codex::{OutboundQueue, TurnTracker};
