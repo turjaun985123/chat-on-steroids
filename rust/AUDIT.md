@@ -67,3 +67,39 @@ a product, and they are ~99% of its mass.
 
 This is a multi-week wave program at the established cadence
 (one consolidated push + CI verdict per wave), not a weekend.
+
+## Re-measure after Waves 7–10 (2026-11-30, all CI-green)
+
+The owner ordered the program executed empirically ("be empirical,
+and complete this"). Stages 1–3 and the buildable parts of 4–6 ran
+as Waves 7–10 (CI runs 46335349952, 46335619633, 46336003718,
+46336324603 — all success, twice-checked):
+
+| Measure | Before (W0–6) | After W10 | Upstream | Depth now |
+|---|---:|---:|---:|---:|
+| Rebuild total lines | 3,018 | **4,640** | 413,841 | 1.12% of codebase / 3.23% of app code |
+| Tests | 40 | **58** | 8,831 cases | 0.66% |
+| Session area lines | 220 | **930** | 19,040 | 4.9% |
+| MCP lines / tools | 554 / 12 | **896 / 25** | 8,309 | 10.8% |
+| UI lines | 342 | **601** | 31,513 | 1.9% |
+| Tauri commands | 21 | **29** | — | — |
+
+What Waves 7–10 added, functionally: turn recorder with branches,
+bookmarks and markdown export; usage ledger with CSV export;
+deterministic extractive summarizer; handoff prompt + resume gate;
+13 more MCP tools (fs stat/mkdir/delete/copy/move/read-range,
+durable terminal sessions, git branch + worktrees); streamable-HTTP
+MCP transport (`cos-mcp --http`); a tabbed renderer (chat view with
+turn bubbles + composer, terminal dock, usage panel) with i18n in
+3 of 13 languages; skills engine (invoke + keyword match); Telegram
+steering loop (getUpdates, exactly-once offset, `/allow` still
+Forbidden); update checker against `rust-v*` releases; system tray.
+
+**Still honestly open** (unchanged in kind, smaller in degree):
+the ChatGPT web-automation depth of `codex` (5,913 lines, 0% —
+needs a live ChatGPT session to verify against), `computer`
+desktop control (needs a display machine), the renderer's remaining
+~98% of surfaces, 10 more UI languages, and the test-porting mass.
+Line parity with a 413k-line codebase remains a long program; what
+changed is that every architectural stage now has working,
+CI-verified depth instead of a stub.
