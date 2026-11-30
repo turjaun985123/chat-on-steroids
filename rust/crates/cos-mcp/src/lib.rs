@@ -12,7 +12,7 @@
 
 use cos_core::{checkpoint, Access, CapabilitySet};
 use serde_json::{json, Value};
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -126,10 +126,14 @@ impl ToolServer {
                     if hits.len() >= MAX_SEARCH_HITS {
                         break;
                     }
-                    let Ok(text) = std::fs::read_to_string(&file) else {
+                    // Stream line by line: a search must never load a
+                    // whole file into memory (memory-efficiency rule).
+                    let Ok(handle) = std::fs::File::open(&file) else {
                         continue;
                     };
-                    for (i, line) in text.lines().enumerate() {
+                    let reader = std::io::BufReader::new(handle);
+                    for (i, line) in reader.lines().enumerate() {
+                        let Ok(line) = line else { break };
                         if line.contains(&query) {
                             hits.push(format!("{}:{}: {}", file.display(), i + 1, line.trim()));
                             if hits.len() >= MAX_SEARCH_HITS {
@@ -239,15 +243,15 @@ impl ToolServer {
                     .and_then(Value::as_u64)
                     .unwrap_or(200)
                     .min(5000) as usize;
-                let text =
-                    std::fs::read_to_string(&path).map_err(|e| format!("read failed: {e}"))?;
-                let lines: Vec<&str> = text.lines().collect();
-                let slice = lines
-                    .iter()
+                // Streamed skip/take: never a whole-file load.
+                let handle = std::fs::File::open(&path).map_err(|e| format!("read failed: {e}"))?;
+                let reader = std::io::BufReader::new(handle);
+                let slice: Vec<String> = reader
+                    .lines()
                     .skip(offset)
                     .take(limit)
-                    .cloned()
-                    .collect::<Vec<_>>();
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| format!("read failed: {e}"))?;
                 Ok(slice.join("\n"))
             }
             "term_open" => {
