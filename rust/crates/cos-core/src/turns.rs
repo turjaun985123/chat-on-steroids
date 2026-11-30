@@ -139,6 +139,40 @@ impl TurnLog {
         changes
     }
 
+    /// Standalone HTML page export of the conversation (upstream's
+    /// page-export): one self-contained file, escaped text, no
+    /// external assets.
+    pub fn export_html(&self, title: &str) -> String {
+        fn esc(text: &str) -> String {
+            text.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        }
+        let mut out = String::from("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
+        out.push_str(&esc(title));
+        out.push_str(
+            "</title><style>body{font-family:system-ui;max-width:760px;margin:2rem auto;padding:0 1rem}.turn{margin:1rem 0}.who{font-size:.75em;text-transform:uppercase;opacity:.65}</style></head><body><h1>",
+        );
+        out.push_str(&esc(title));
+        out.push_str("</h1>");
+        for turn in &self.turns {
+            let who = match turn.role {
+                Role::User => "You",
+                Role::Assistant => "ChatGPT",
+                Role::Tool => "Tool",
+                Role::System => "System",
+            };
+            out.push_str(&format!(
+                "<div class=\"turn\"><div class=\"who\">{} · turn {}</div><p>{}</p></div>",
+                who,
+                turn.index,
+                esc(&turn.text).replace('\n', "<br>")
+            ));
+        }
+        out.push_str("</body></html>");
+        out
+    }
+
     /// Markdown export of the whole conversation (upstream feature).
     pub fn export_markdown(&self, title: &str) -> String {
         let mut out = format!("# {title}\n\nchat: {}\n", self.chat_id);
@@ -208,6 +242,16 @@ mod tests {
         assert!(log.toggle_bookmark(1));
         assert!(log.toggle_bookmark(1));
         assert!(log.bookmarks.is_empty());
+    }
+
+    #[test]
+    fn html_export_escapes_and_contains_turns() {
+        let mut log = TurnLog::new("c1");
+        log.record(Role::User, "a <script> & b");
+        let html = log.export_html("T<x>");
+        assert!(html.contains("a &lt;script&gt; &amp; b"));
+        assert!(html.contains("<title>T&lt;x&gt;</title>"));
+        assert!(!html.contains("<script>"));
     }
 
     #[test]

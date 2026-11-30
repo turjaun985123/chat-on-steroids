@@ -451,6 +451,19 @@ fn export_chat_markdown(state: State<'_, AppState>, chat_id: String, title: Stri
         .unwrap_or_default()
 }
 
+#[tauri::command]
+fn export_chat_html(state: State<'_, AppState>, chat_id: String, title: String) -> String {
+    state
+        .turn_logs
+        .lock()
+        .map(|logs| {
+            logs.get(&chat_id)
+                .map(|l| l.export_html(&title))
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+}
+
 /// Extractive summary of a chat (the Compact engine's summariser).
 #[tauri::command]
 fn summarize_chat(state: State<'_, AppState>, chat_id: String, max_sentences: usize) -> String {
@@ -644,6 +657,7 @@ fn main() {
             record_turn,
             list_turns,
             export_chat_markdown,
+            export_chat_html,
             summarize_chat,
             usage_report,
             telegram_poll_once,

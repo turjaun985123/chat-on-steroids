@@ -10,6 +10,7 @@ pub mod capability;
 pub mod catalog;
 pub mod chat_ops;
 pub mod checkpoint;
+pub mod notify_policy;
 pub mod prompt;
 pub mod recovery;
 pub mod session;
