@@ -537,6 +537,75 @@ fn usage_report(state: State<'_, AppState>) -> String {
         .unwrap_or_default()
 }
 
+/// Diagnostics report (redacted, shareable) from live app state.
+#[tauri::command]
+fn diagnostics_report(state: State<'_, AppState>) -> String {
+    let (projects, chats, grant_names) = state
+        .store
+        .lock()
+        .map(|s| {
+            (
+                s.projects.len(),
+                s.chats.len(),
+                s.projects
+                    .iter()
+                    .map(|p| cos_core::diagnostics::redact_path(&p.root.to_string_lossy()))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .unwrap_or((0, 0, Vec::new()));
+    let (total_turns, bookmarked) = state
+        .turn_logs
+        .lock()
+        .map(|logs| {
+            (
+                logs.values().map(|l| l.turns.len()).sum::<usize>(),
+                logs.values().map(|l| l.bookmarks.len()).sum::<usize>(),
+            )
+        })
+        .unwrap_or((0, 0));
+    let input = cos_core::diagnostics::DiagInput {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        project_count: projects,
+        chat_count: chats,
+        total_turns,
+        bookmarked_turns: bookmarked,
+        grant_names,
+        mcp_tool_count: 36,
+        telegram_configured: state.telegram.lock().map(|t| t.is_some()).unwrap_or(false),
+        ntfy_configured: state.ntfy_topic.lock().map(|t| t.is_some()).unwrap_or(false),
+        notify_details: state.notify_details.lock().map(|d| *d).unwrap_or(false),
+    };
+    cos_core::diagnostics::render_report(&input)
+}
+
+/// Unified diff of a stored turn against proposed new text.
+#[tauri::command]
+fn turn_diff(state: State<'_, AppState>, chat_id: String, index: usize, new_text: String) -> String {
+    let old = state
+        .turn_logs
+        .lock()
+        .ok()
+        .and_then(|logs| {
+            logs.get(&chat_id)
+                .and_then(|l| l.turns.iter().find(|t| t.index == index))
+                .map(|t| t.text.clone())
+        })
+        .unwrap_or_default();
+    let diff = cos_core::diff::diff_lines(&old, &new_text);
+    let (added, removed) = cos_core::diff::change_counts(&diff);
+    format!("+{added} -{removed}\n{}", cos_core::diff::render_unified(&diff))
+}
+
+/// The ChatGPT page-automation plan for a prompt, as JSON.
+#[tauri::command]
+fn page_plan(prompt: String) -> String {
+    serde_json::to_string_pretty(&cos_bridge::page::send_and_read_plan(&prompt))
+        .unwrap_or_default()
+}
+
 /// Loop runner decision for a goal JSON (what would Loop do next?).
 #[tauri::command]
 fn loop_decision(goal_json: String, attempts: u32) -> String {
@@ -738,7 +807,10 @@ fn main() {
             set_notify_details,
             loop_decision,
             remote_command_parse,
-            tunnel_command
+            tunnel_command,
+            diagnostics_report,
+            turn_diff,
+            page_plan
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");

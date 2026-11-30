@@ -389,6 +389,29 @@ $('tunnel-form').addEventListener('submit', async (e) => {
   note($('tunnel-result'), `${cmd}\nThen give ChatGPT the tunnel URL + /mcp`);
 });
 
+$('turn-diff').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const chatId = $('chat-select').value;
+  if (!chatId) return;
+  note($('diff-output'), await invoke('turn_diff', {
+    chatId,
+    index: Number($('diff-index').value),
+    newText: $('diff-text').value,
+  }));
+});
+
+$('btn-diag').addEventListener('click', async () => {
+  if (!invoke) return;
+  note($('diag-output'), await invoke('diagnostics_report'));
+});
+
+$('plan-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  note($('plan-output'), await invoke('page_plan', { prompt: $('plan-prompt').value }));
+});
+
 $('btn-update').addEventListener('click', async () => {
   if (!invoke) return;
   note($('update-result'), await invoke('check_update'));

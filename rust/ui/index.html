@@ -36,6 +36,7 @@
       <button data-tab="tools" data-i18n="tab_tools">Tools</button>
       <button data-tab="files">Files</button>
       <button data-tab="remote">Remote</button>
+      <button data-tab="diag">Diagnostics</button>
       <button data-tab="terminal" data-i18n="tab_terminal">Terminal</button>
       <button data-tab="workers" data-i18n="tab_workers">Workers</button>
       <button data-tab="compact" data-i18n="tab_compact">Compact</button>
@@ -68,6 +69,12 @@
           <button type="submit">Search</button>
           <span id="search-count"></span>
         </form>
+        <form id="turn-diff">
+          <input id="diff-index" type="number" min="0" placeholder="Turn #" />
+          <input id="diff-text" placeholder="Proposed new text for that turn" />
+          <button type="submit">Diff</button>
+        </form>
+        <pre id="diff-output"></pre>
         <pre id="chat-output"></pre>
         <form id="add-chat">
           <input id="c-title" placeholder="New chat title" required />
@@ -150,6 +157,18 @@
           <button type="submit">Build command</button>
         </form>
         <pre id="tunnel-result"></pre>
+      </section>
+
+      <section data-panel="diag" hidden>
+        <h2>Diagnostics</h2>
+        <button id="btn-diag">Generate report</button>
+        <pre id="diag-output"></pre>
+        <h2>Page automation plan</h2>
+        <form id="plan-form">
+          <input id="plan-prompt" placeholder="Prompt to send to ChatGPT" />
+          <button type="submit">Build plan</button>
+        </form>
+        <pre id="plan-output"></pre>
       </section>
 
       <section data-panel="terminal" hidden>
