@@ -36,6 +36,8 @@ struct AppState {
     telegram: Mutex<Option<(String, String)>>,
     /// Next Telegram getUpdates offset (steering loop cursor).
     telegram_offset: Mutex<u64>,
+    /// Privacy toggle: include chat details in notifications.
+    notify_details: Mutex<bool>,
     pairing: Mutex<Option<Pairing>>,
     /// Per-chat turn logs (the session recorder) and usage ledger.
     turn_logs: Mutex<std::collections::HashMap<String, TurnLog>>,
@@ -52,6 +54,7 @@ impl Default for AppState {
             ntfy_topic: Mutex::new(None),
             telegram: Mutex::new(None),
             telegram_offset: Mutex::new(0),
+            notify_details: Mutex::new(false),
             pairing: Mutex::new(None),
             turn_logs: Mutex::new(std::collections::HashMap::new()),
             usage: Mutex::new(UsageLedger::new()),
@@ -296,10 +299,12 @@ fn configure_telegram(state: State<'_, AppState>, bot_token: String, chat_id: St
 /// Returns one result line per channel ("ntfy: ok", ...).
 #[tauri::command]
 fn send_notification(state: State<'_, AppState>, title: String, body: String) -> Vec<String> {
+    let include_details = state.notify_details.lock().map(|d| *d).unwrap_or(false);
     let mut results = Vec::new();
     if let Ok(slot) = state.ntfy_topic.lock() {
         if let Some(topic) = slot.as_ref() {
-            let notifier = NtfyNotifier::new(topic.clone());
+            let mut notifier = NtfyNotifier::new(topic.clone());
+            notifier.include_details = include_details;
             results.push(match notifier.notify(&title, &body) {
                 Ok(()) => "ntfy: ok".to_string(),
                 Err(e) => format!("ntfy: {e}"),
@@ -311,7 +316,7 @@ fn send_notification(state: State<'_, AppState>, title: String, body: String) ->
             let notifier = TelegramNotifier {
                 bot_token: token.clone(),
                 chat_id: chat_id.clone(),
-                include_details: false,
+                include_details,
             };
             results.push(match notifier.notify(&title, &body) {
                 Ok(()) => "telegram: ok".to_string(),
@@ -479,6 +484,17 @@ fn usage_report(state: State<'_, AppState>) -> String {
         .unwrap_or_default()
 }
 
+/// Privacy setting: whether notifications may include chat details
+/// (default off — titles only).
+#[tauri::command]
+fn set_notify_details(state: State<'_, AppState>, include: bool) -> bool {
+    if let Ok(mut slot) = state.notify_details.lock() {
+        *slot = include;
+        return true;
+    }
+    false
+}
+
 /// Poll the Telegram bot once for steering commands. Only messages
 /// from the configured chat count; each update is consumed exactly
 /// once via the stored offset. Remote approval stays Forbidden —
@@ -632,7 +648,8 @@ fn main() {
             usage_report,
             telegram_poll_once,
             check_update,
-            invoke_skill
+            invoke_skill,
+            set_notify_details
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");

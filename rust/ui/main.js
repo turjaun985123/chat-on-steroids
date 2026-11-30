@@ -16,15 +16,19 @@ for (const btn of document.querySelectorAll('#tabs button')) {
 
 // ---- i18n ------------------------------------------------------------
 function applyLang(lang) {
-  const dict = (window.LOCALES && window.LOCALES[lang]) || window.LOCALES.en;
+  const all = window.LOCALES || {};
+  const dict = all[lang] || all.en;
+  const fallback = all.en || {};
   document.documentElement.lang = lang;
   for (const el of document.querySelectorAll('[data-i18n]')) {
     const key = el.dataset.i18n;
-    if (dict[key]) el.textContent = dict[key];
+    const value = dict[key] || fallback[key];
+    if (value) el.textContent = value;
   }
   for (const el of document.querySelectorAll('[data-i18n-ph]')) {
     const key = el.dataset.i18nPh;
-    if (dict[key]) el.placeholder = dict[key];
+    const value = dict[key] || fallback[key];
+    if (value) el.placeholder = value;
   }
 }
 $('lang').addEventListener('change', () => applyLang($('lang').value));
@@ -304,6 +308,13 @@ $('tg-poll').addEventListener('submit', async (e) => {
   if (!invoke) return;
   const lines = await invoke('telegram_poll_once');
   note($('tg-poll-result'), lines.length ? lines.join('\n') : '(no new commands)');
+});
+
+$('notify-settings').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  await invoke('set_notify_details', { include: $('set-details').checked });
+  note($('notify-result'), 'Notification settings saved.');
 });
 
 $('btn-update').addEventListener('click', async () => {
