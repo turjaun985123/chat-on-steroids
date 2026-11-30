@@ -18,6 +18,7 @@ pub mod notify;
 pub mod pairing;
 pub mod tunnel;
 pub mod updates;
+pub mod worktrees;
 
 pub use codex::{OutboundQueue, TurnTracker};
 pub use notify::{NtfyNotifier, RemoteCommand, TelegramNotifier};

@@ -51,6 +51,30 @@ pub const SCREENSHOT_TOOLS: [(&str, &[&str]); 4] = [
     ("import", &["-window", "root", "{path}"]),
 ];
 
+/// Clipboard readers in preference order (X11): xclip, then xsel.
+pub const CLIPBOARD_READERS: [(&str, &[&str]); 2] = [
+    ("xclip", &["-selection", "clipboard", "-o"]),
+    ("xsel", &["--clipboard", "--output"]),
+];
+
+/// Clipboard writers in preference order (X11): xclip, then xsel.
+/// The text goes to the process's stdin.
+pub const CLIPBOARD_WRITERS: [(&str, &[&str]); 2] = [
+    ("xclip", &["-selection", "clipboard", "-i"]),
+    ("xsel", &["--clipboard", "--input"]),
+];
+
+/// The first available tool from a preference chain.
+pub fn available_from(
+    chain: &[(&'static str, &'static [&'static str])],
+    path_env: &str,
+) -> Option<(&'static str, &'static [&'static str])> {
+    chain
+        .iter()
+        .find(|(name, _)| find_on_path(name, path_env).is_some())
+        .map(|(name, args)| (*name, *args))
+}
+
 /// Find an executable on a PATH string (pure; the caller passes
 /// std::env::var("PATH")).
 pub fn find_on_path(name: &str, path_env: &str) -> Option<PathBuf> {

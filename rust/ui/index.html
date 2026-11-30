@@ -35,6 +35,7 @@
       <button data-tab="projects" data-i18n="tab_projects">Projects</button>
       <button data-tab="tools" data-i18n="tab_tools">Tools</button>
       <button data-tab="files">Files</button>
+      <button data-tab="remote">Remote</button>
       <button data-tab="terminal" data-i18n="tab_terminal">Terminal</button>
       <button data-tab="workers" data-i18n="tab_workers">Workers</button>
       <button data-tab="compact" data-i18n="tab_compact">Compact</button>
@@ -129,6 +130,26 @@
         </form>
         <ul id="files-list"></ul>
         <pre id="files-content"></pre>
+      </section>
+
+      <section data-panel="remote" hidden>
+        <h2>Remote control (phone)</h2>
+        <p>Commands a paired phone may send — a fixed allowlist, never free-form:</p>
+        <form id="remote-test">
+          <input id="remote-input" placeholder="status / pause / resume / approve ID / deny ID / done N" />
+          <button type="submit">Parse command</button>
+        </form>
+        <pre id="remote-result"></pre>
+        <h2>Tunnel</h2>
+        <form id="tunnel-form">
+          <select id="tunnel-kind">
+            <option value="cloudflare">Cloudflare quick tunnel</option>
+            <option value="ngrok">ngrok</option>
+          </select>
+          <input id="tunnel-port" type="number" value="8765" min="1" max="65535" />
+          <button type="submit">Build command</button>
+        </form>
+        <pre id="tunnel-result"></pre>
       </section>
 
       <section data-panel="terminal" hidden>

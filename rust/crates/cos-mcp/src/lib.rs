@@ -404,6 +404,61 @@ impl ToolServer {
                     None => Err("no active window reported".to_string()),
                 }
             }
+            "git_stash_list" => self.git(args, &["stash", "list"]),
+            "git_tag_list" => self.git(args, &["tag", "--list"]),
+            "clipboard_get" => {
+                let cwd = arg_str(args, "cwd")?;
+                self.require(&cwd, Access::Execute)?;
+                let path_env = std::env::var("PATH").unwrap_or_default();
+                let Some((tool, argv)) =
+                    desktop::available_from(&desktop::CLIPBOARD_READERS, &path_env)
+                else {
+                    return Err(
+                        "no clipboard tool installed (need xclip or xsel)".to_string()
+                    );
+                };
+                let out = Command::new(tool)
+                    .args(argv)
+                    .current_dir(&cwd)
+                    .output()
+                    .map_err(|e| format!("clipboard read failed to start: {e}"))?;
+                if out.status.success() {
+                    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+                } else {
+                    Err("clipboard read failed".to_string())
+                }
+            }
+            "clipboard_set" => {
+                let cwd = arg_str(args, "cwd")?;
+                let text = arg_str(args, "text")?;
+                self.require(&cwd, Access::Execute)?;
+                let path_env = std::env::var("PATH").unwrap_or_default();
+                let Some((tool, argv)) =
+                    desktop::available_from(&desktop::CLIPBOARD_WRITERS, &path_env)
+                else {
+                    return Err(
+                        "no clipboard tool installed (need xclip or xsel)".to_string()
+                    );
+                };
+                let mut child = Command::new(tool)
+                    .args(argv)
+                    .current_dir(&cwd)
+                    .stdin(Stdio::piped())
+                    .spawn()
+                    .map_err(|e| format!("clipboard write failed to start: {e}"))?;
+                if let Some(mut stdin) = child.stdin.take() {
+                    use std::io::Write as _;
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                let status = child
+                    .wait()
+                    .map_err(|e| format!("clipboard write failed: {e}"))?;
+                if status.success() {
+                    Ok("clipboard updated".to_string())
+                } else {
+                    Err("clipboard write failed".to_string())
+                }
+            }
             "git_branch" => self.git(args, &["branch", "--format=%(refname:short)"]),
             "git_worktree_list" => self.git(args, &["worktree", "list", "--porcelain"]),
             "git_worktree_add" => {
@@ -650,6 +705,10 @@ fn tool_definitions() -> Value {
         { "name": "desktop_screenshot", "description": "Take a screenshot (Linux: grim/scrot/maim/import chain) saved inside a folder approved for writing.", "inputSchema": obj(path.clone(), json!(["path"])) },
         { "name": "desktop_screen_size", "description": "Current screen size via xrandr, run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "desktop_active_window", "description": "Title of the active window via xdotool, run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "git_stash_list", "description": "List stashes of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "git_tag_list", "description": "List tags of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "clipboard_get", "description": "Read the clipboard (xclip/xsel chain), run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
+        { "name": "clipboard_set", "description": "Write text to the clipboard (xclip/xsel chain), run inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "text": { "type": "string" } }), json!(["cwd", "text"])) },
         { "name": "git_branch", "description": "List branches of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "git_worktree_list", "description": "List git worktrees of a repo inside a folder approved for execution.", "inputSchema": obj(json!({ "cwd": { "type": "string" } }), json!(["cwd"])) },
         { "name": "git_worktree_add", "description": "Add a git worktree (path needs a write grant, repo an execute grant).", "inputSchema": obj(json!({ "cwd": { "type": "string" }, "path": { "type": "string" }, "branch": { "type": "string" } }), json!(["cwd", "path", "branch"])) },
