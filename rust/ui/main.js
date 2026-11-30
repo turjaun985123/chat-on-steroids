@@ -69,15 +69,29 @@ async function refreshChats() {
   await refreshTurns();
 }
 
+let highlightSet = new Set();
+let bookmarkSet = new Set();
+
 function renderTurns(turns) {
   const box = $('turns');
   box.innerHTML = '';
   for (const t of turns) {
     const div = document.createElement('div');
     div.className = `turn ${String(t.role).toLowerCase()}`;
+    if (highlightSet.has(t.index)) div.style.outline = '2px solid #b7410e';
     const who = document.createElement('div');
     who.className = 'who';
     who.textContent = t.tool_name ? `${t.role} · ${t.tool_name}` : String(t.role);
+    const star = document.createElement('button');
+    star.textContent = bookmarkSet.has(t.index) ? '★' : '☆';
+    star.title = 'Bookmark this turn';
+    star.addEventListener('click', async () => {
+      if (!invoke) return;
+      const chatId = $('chat-select').value;
+      bookmarkSet = new Set(await invoke('toggle_chat_bookmark', { chatId, index: t.index }));
+      await refreshTurns();
+    });
+    who.append(' ', star);
     const body = document.createElement('div');
     body.textContent = t.text;
     div.append(who, body);
@@ -90,8 +104,53 @@ async function refreshTurns() {
   if (!invoke) return;
   const chatId = $('chat-select').value;
   if (!chatId) { renderTurns([]); return; }
+  bookmarkSet = new Set(await invoke('list_chat_bookmarks', { chatId }));
   renderTurns(await invoke('list_turns', { chatId }));
 }
+
+$('chat-search').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const chatId = $('chat-select').value;
+  if (!chatId) return;
+  const hits = await invoke('search_chat_turns', { chatId, query: $('search-q').value });
+  highlightSet = new Set(hits);
+  note($('search-count'), hits.length ? `${hits.length} match(es)` : 'no matches');
+  await refreshTurns();
+});
+
+$('btn-export-html').addEventListener('click', async () => {
+  if (!invoke) return;
+  const chatId = $('chat-select').value;
+  if (!chatId) return;
+  const title = $('chat-select').selectedOptions[0]?.textContent || 'Chat';
+  note($('chat-output'), await invoke('export_chat_html', { chatId, title }));
+});
+
+// ---- Files dock ------------------------------------------------------------
+$('files-open').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const path = $('files-path').value;
+  const text = await callToolText('fs_list', { path });
+  const list = $('files-list');
+  list.innerHTML = '';
+  if (text.startsWith('ERROR')) { note($('files-content'), text); return; }
+  for (const line of text.split('\n').filter(Boolean)) {
+    const li = document.createElement('li');
+    const isDir = line.startsWith('[dir]');
+    li.textContent = line;
+    if (!isDir) {
+      li.style.cursor = 'pointer';
+      li.title = 'Click to read';
+      li.addEventListener('click', async () => {
+        const name = line.replace(/^\[file\]\s*/, '').split(' (')[0];
+        note($('files-content'), await callToolText('fs_read_range', { path: `${path}/${name}`, limit: 200 }));
+      });
+    }
+    list.appendChild(li);
+  }
+});
 
 $('add-project').addEventListener('submit', async (e) => {
   e.preventDefault();

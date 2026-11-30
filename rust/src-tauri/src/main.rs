@@ -478,6 +478,46 @@ fn summarize_chat(state: State<'_, AppState>, chat_id: String, max_sentences: us
         .unwrap_or_default()
 }
 
+/// Search a chat's turns (indices of matches, case-insensitive).
+#[tauri::command]
+fn search_chat_turns(state: State<'_, AppState>, chat_id: String, query: String) -> Vec<usize> {
+    state
+        .turn_logs
+        .lock()
+        .map(|logs| {
+            logs.get(&chat_id)
+                .map(|l| cos_core::chat_ops::search_turns(l, &query))
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn toggle_chat_bookmark(state: State<'_, AppState>, chat_id: String, index: usize) -> Vec<usize> {
+    let mut result = Vec::new();
+    if let Ok(mut logs) = state.turn_logs.lock() {
+        if let Some(log) = logs.get_mut(&chat_id) {
+            log.toggle_bookmark(index);
+            result = log.bookmarks.clone();
+        }
+    }
+    persist_session(&state);
+    result
+}
+
+#[tauri::command]
+fn list_chat_bookmarks(state: State<'_, AppState>, chat_id: String) -> Vec<usize> {
+    state
+        .turn_logs
+        .lock()
+        .map(|logs| {
+            logs.get(&chat_id)
+                .map(|l| l.bookmarks.clone())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+}
+
 /// Usage totals as JSON: { grand, csv } for the usage panel.
 #[tauri::command]
 fn usage_report(state: State<'_, AppState>) -> String {
@@ -660,6 +700,9 @@ fn main() {
             export_chat_html,
             summarize_chat,
             usage_report,
+            search_chat_turns,
+            toggle_chat_bookmark,
+            list_chat_bookmarks,
             telegram_poll_once,
             check_update,
             invoke_skill,
