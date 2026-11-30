@@ -299,6 +299,26 @@ $('catalog').addEventListener('submit', async (e) => {
   note($('catalog-result'), lines.join('\n'));
 });
 
+$('tg-poll').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const lines = await invoke('telegram_poll_once');
+  note($('tg-poll-result'), lines.length ? lines.join('\n') : '(no new commands)');
+});
+
+$('btn-update').addEventListener('click', async () => {
+  if (!invoke) return;
+  note($('update-result'), await invoke('check_update'));
+});
+
+$('skill-invoke').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!invoke) return;
+  const dir = $('cat-dir').value;
+  if (!dir) { note($('skill-result'), 'Scan a directory first.'); return; }
+  note($('skill-result'), await invoke('invoke_skill', { dir, name: $('sk-name').value }));
+});
+
 // ---- Usage ----------------------------------------------------------------------
 $('btn-usage').addEventListener('click', async () => {
   if (!invoke) return;

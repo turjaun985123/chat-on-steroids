@@ -139,6 +139,52 @@ pub fn discover_pets(dir: &Path) -> Vec<Pet> {
     pets
 }
 
+/// The invocable body of a skill: its `SKILL.md` with the leading
+/// `---` front-matter block and `description:` line removed. This is
+/// the prompt text a chat receives when the skill is invoked
+/// (upstream's skill-prompt flow).
+pub fn skill_body(skill: &Skill) -> Option<String> {
+    let text = std::fs::read_to_string(skill.path.join("SKILL.md")).ok()?;
+    let mut lines: Vec<&str> = text.lines().collect();
+    if lines.first().map(|l| l.trim()) == Some("---") {
+        if let Some(end) = lines.iter().skip(1).position(|l| l.trim() == "---") {
+            lines.drain(..=end + 1);
+        }
+    }
+    let body: Vec<&str> = lines
+        .into_iter()
+        .filter(|l| !l.trim_start().starts_with("description:"))
+        .collect();
+    let joined = body.join("\n").trim().to_string();
+    if joined.is_empty() {
+        None
+    } else {
+        Some(joined)
+    }
+}
+
+/// Which skills a piece of text invokes: a skill matches when its
+/// name, or a distinctive word from its name/description, appears in
+/// the text. Returns matches in discovery order.
+pub fn match_skills(skills: &[Skill], text: &str) -> Vec<Skill> {
+    let haystack = format!(" {} ", text.to_lowercase());
+    let mut out = Vec::new();
+    for skill in skills {
+        let name_hit = haystack.contains(&format!(" {} ", skill.name.to_lowercase()))
+            || haystack.contains(&skill.name.to_lowercase().replace('-', " "))
+            || haystack.contains(&skill.name.to_lowercase().replace('_', " "));
+        let desc_hit = skill
+            .description
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() > 5)
+            .any(|w| haystack.contains(&format!(" {} ", w.to_lowercase())));
+        if name_hit || desc_hit {
+            out.push(skill.clone());
+        }
+    }
+    out
+}
+
 /// The set of MCP tool names contributed by all enabled plugins —
 /// what the MCP server may additionally expose for a profile.
 pub fn enabled_plugin_tools(plugins: &[PluginManifest]) -> Vec<String> {
@@ -202,6 +248,26 @@ mod tests {
         let pets = discover_pets(&root);
         assert_eq!(pets.len(), 1);
         assert_eq!(pets[0].frames, 12);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn skill_body_strips_front_matter_and_matching_works() {
+        let root = fixture("skills");
+        let s = root.join("weather-brief");
+        fs::create_dir_all(&s).expect("mkdir");
+        fs::write(
+            s.join("SKILL.md"),
+            "---\ndescription: Writes a morning weather briefing\n---\n# Weather Brief\n\nCompose the briefing from the forecast.\n",
+        )
+        .expect("write skill");
+        let skills = discover_skills(&root);
+        assert_eq!(skills.len(), 1);
+        let body = skill_body(&skills[0]).expect("body");
+        assert!(body.contains("Compose the briefing"));
+        assert!(!body.contains("Writes a morning"));
+        assert_eq!(match_skills(&skills, "please do a weather brief").len(), 1);
+        assert_eq!(match_skills(&skills, "unrelated topic here").len(), 0);
         let _ = fs::remove_dir_all(&root);
     }
 

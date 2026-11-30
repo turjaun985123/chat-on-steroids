@@ -18,6 +18,7 @@ window.LOCALES = {
     build_snapshot: 'Build snapshot', notify_title: 'Phone notifications',
     send_test: 'Send test notification', pairing: 'Show pairing code',
     catalog_title: 'Plugins, skills & pets', scan: 'Scan', usage_title: 'Usage', refresh: 'Refresh',
+    check_update: 'Check for updates', poll_tg: 'Poll Telegram commands', invoke_skill: 'Invoke skill',
   },
   bn: {
     language: 'ভাষা', tab_chat: 'চ্যাট', tab_projects: 'প্রজেক্ট', tab_tools: 'টুলস',
@@ -34,6 +35,7 @@ window.LOCALES = {
     build_snapshot: 'স্ন্যাপশট বানান', notify_title: 'ফোন নোটিফিকেশন',
     send_test: 'টেস্ট নোটিফিকেশন পাঠান', pairing: 'পেয়ারিং কোড দেখুন',
     catalog_title: 'প্লাগইন, স্কিল ও পেট', scan: 'স্ক্যান', usage_title: 'ব্যবহার', refresh: 'রিফ্রেশ',
+    check_update: 'আপডেট দেখুন', poll_tg: 'টেলিগ্রাম কমান্ড দেখুন', invoke_skill: 'স্কিল চালান',
   },
   de: {
     language: 'Sprache', tab_chat: 'Chat', tab_projects: 'Projekte', tab_tools: 'Werkzeuge',
@@ -50,5 +52,6 @@ window.LOCALES = {
     build_snapshot: 'Snapshot erstellen', notify_title: 'Telefon-Benachrichtigungen',
     send_test: 'Testnachricht senden', pairing: 'Pairing-Code zeigen',
     catalog_title: 'Plugins, Skills & Pets', scan: 'Scannen', usage_title: 'Nutzung', refresh: 'Aktualisieren',
+    check_update: 'Updates prüfen', poll_tg: 'Telegram-Befehle abrufen', invoke_skill: 'Skill aufrufen',
   },
 };

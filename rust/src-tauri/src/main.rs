@@ -34,6 +34,8 @@ struct AppState {
     /// memory — it is never written to the store files.
     ntfy_topic: Mutex<Option<String>>,
     telegram: Mutex<Option<(String, String)>>,
+    /// Next Telegram getUpdates offset (steering loop cursor).
+    telegram_offset: Mutex<u64>,
     pairing: Mutex<Option<Pairing>>,
     /// Per-chat turn logs (the session recorder) and usage ledger.
     turn_logs: Mutex<std::collections::HashMap<String, TurnLog>>,
@@ -49,6 +51,7 @@ impl Default for AppState {
             workers: Mutex::new(WorkerPool::default()),
             ntfy_topic: Mutex::new(None),
             telegram: Mutex::new(None),
+            telegram_offset: Mutex::new(0),
             pairing: Mutex::new(None),
             turn_logs: Mutex::new(std::collections::HashMap::new()),
             usage: Mutex::new(UsageLedger::new()),
@@ -457,6 +460,61 @@ fn usage_report(state: State<'_, AppState>) -> String {
         .unwrap_or_default()
 }
 
+/// Poll the Telegram bot once for steering commands. Only messages
+/// from the configured chat count; each update is consumed exactly
+/// once via the stored offset. Remote approval stays Forbidden —
+/// the parser enforces it, this loop only reports what arrived.
+#[tauri::command]
+fn telegram_poll_once(state: State<'_, AppState>) -> Vec<String> {
+    let Some((token, chat_id)) = state.telegram.lock().ok().and_then(|slot| slot.clone()) else {
+        return vec!["telegram not configured".to_string()];
+    };
+    let offset = state.telegram_offset.lock().map(|o| *o).unwrap_or(0);
+    let body = match cos_bridge::notify::fetch_telegram_updates(&token, offset) {
+        Ok(text) => text,
+        Err(e) => return vec![e],
+    };
+    let updates = cos_bridge::notify::parse_telegram_updates(&body);
+    if let Some(next) = cos_bridge::notify::next_update_offset(&updates) {
+        if let Ok(mut slot) = state.telegram_offset.lock() {
+            *slot = next;
+        }
+    }
+    updates
+        .iter()
+        .filter(|u| u.chat_id == chat_id)
+        .map(|u| format!("{:?}: {}", u.command, u.text))
+        .collect()
+}
+
+/// Check GitHub for a newer rust-v* release of the fork.
+#[tauri::command]
+fn check_update() -> String {
+    let current = env!("CARGO_PKG_VERSION");
+    match cos_bridge::updates::fetch_releases("turjaun985123", "chat-on-steroids") {
+        Ok(body) => match cos_bridge::updates::newest_rust_tag(&body) {
+            Some(tag) if cos_bridge::updates::is_newer(current, &tag) => {
+                format!("update available: {tag} (you run {current})")
+            }
+            Some(tag) => format!("up to date: {tag} (you run {current})"),
+            None => format!("no rust-v* release found (you run {current})"),
+        },
+        Err(e) => e,
+    }
+}
+
+/// Invoke a skill by name from a directory: returns the skill's
+/// prompt body (its SKILL.md without front matter).
+#[tauri::command]
+fn invoke_skill(dir: String, name: String) -> String {
+    let skills = cos_core::catalog::discover_skills(std::path::Path::new(&dir));
+    match skills.iter().find(|s| s.name == name) {
+        Some(skill) => cos_core::catalog::skill_body(skill)
+            .unwrap_or_else(|| format!("skill '{name}' has an empty body")),
+        None => format!("no skill named '{name}' in {dir}"),
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
@@ -480,6 +538,33 @@ fn main() {
                         }
                     }
                 }
+            }
+            // System tray: Show / Quit. The app keeps running in the
+            // tray like upstream, so notifications and the MCP host
+            // stay alive with the window closed.
+            {
+                use tauri::menu::{Menu, MenuItem};
+                use tauri::tray::TrayIconBuilder;
+                let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
+                let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+                let menu = Menu::with_items(app, &[&show, &quit])?;
+                let mut tray = TrayIconBuilder::new()
+                    .menu(&menu)
+                    .tooltip("Chat On Steroids")
+                    .on_menu_event(|app, event| match event.id.as_ref() {
+                        "quit" => app.exit(0),
+                        "show" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                        _ => {}
+                    });
+                if let Some(icon) = app.default_window_icon() {
+                    tray = tray.icon(icon.clone());
+                }
+                let _ = tray.build(app);
             }
             Ok(())
         })
@@ -509,7 +594,10 @@ fn main() {
             list_turns,
             export_chat_markdown,
             summarize_chat,
-            usage_report
+            usage_report,
+            telegram_poll_once,
+            check_update,
+            invoke_skill
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chat On Steroids");

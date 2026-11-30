@@ -14,6 +14,7 @@
 pub mod native_messaging;
 pub mod notify;
 pub mod pairing;
+pub mod updates;
 
 pub use notify::{NtfyNotifier, RemoteCommand, TelegramNotifier};
 pub use pairing::Pairing;

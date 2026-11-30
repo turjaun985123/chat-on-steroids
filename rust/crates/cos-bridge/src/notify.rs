@@ -105,6 +105,70 @@ pub fn parse_remote_command(text: &str) -> RemoteCommand {
     }
 }
 
+/// One incoming Telegram update, already command-parsed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TelegramUpdate {
+    pub update_id: u64,
+    pub chat_id: String,
+    pub text: String,
+    pub command: RemoteCommand,
+}
+
+/// Parse a Telegram `getUpdates` response body into updates.
+/// Non-message updates and malformed entries are skipped, never
+/// fatal — the steering loop must survive whatever Telegram sends.
+pub fn parse_telegram_updates(body: &str) -> Vec<TelegramUpdate> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let Some(results) = value.get("result").and_then(|r| r.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in results {
+        let Some(update_id) = item.get("update_id").and_then(|v| v.as_u64()) else {
+            continue;
+        };
+        let Some(message) = item.get("message") else {
+            continue;
+        };
+        let Some(text) = message.get("text").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let chat_id = message
+            .get("chat")
+            .and_then(|c| c.get("id"))
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        out.push(TelegramUpdate {
+            update_id,
+            chat_id,
+            text: text.to_string(),
+            command: parse_remote_command(text),
+        });
+    }
+    out
+}
+
+/// The `offset` to pass to the next getUpdates call: one past the
+/// highest update seen, so each update is handled exactly once.
+pub fn next_update_offset(updates: &[TelegramUpdate]) -> Option<u64> {
+    updates.iter().map(|u| u.update_id).max().map(|m| m + 1)
+}
+
+/// Fetch one batch of Telegram updates (the network half of the
+/// steering loop; parsing stays in `parse_telegram_updates`).
+pub fn fetch_telegram_updates(bot_token: &str, offset: u64) -> Result<String, String> {
+    let url =
+        format!("https://api.telegram.org/bot{bot_token}/getUpdates?timeout=0&offset={offset}");
+    let response = ureq::get(&url)
+        .call()
+        .map_err(|e| format!("telegram poll failed: {e}"))?;
+    response
+        .into_string()
+        .map_err(|e| format!("telegram poll failed: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +190,23 @@ mod tests {
             t.endpoint(),
             "https://api.telegram.org/botTOKEN/sendMessage"
         );
+    }
+
+    #[test]
+    fn telegram_updates_parse_and_offset_advances() {
+        let body = r#"{"ok":true,"result":[
+          {"update_id":10,"message":{"text":"/status","chat":{"id":42}}},
+          {"update_id":11,"message":{"text":"/allow everything","chat":{"id":42}}},
+          {"update_id":12,"edited_message":{"text":"/stop"}},
+          {"update_id":13,"message":{"chat":{"id":42}}}
+        ]}"#;
+        let updates = parse_telegram_updates(body);
+        assert_eq!(updates.len(), 2);
+        assert_eq!(updates[0].command, RemoteCommand::Status);
+        assert_eq!(updates[0].chat_id, "42");
+        assert_eq!(updates[1].command, RemoteCommand::Forbidden);
+        assert_eq!(next_update_offset(&updates), Some(12));
+        assert!(parse_telegram_updates("not json").is_empty());
     }
 
     #[test]

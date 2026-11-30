@@ -17,6 +17,7 @@
           <option value="de">Deutsch</option>
         </select>
       </label>
+      <span class="upd"><button id="btn-update" data-i18n="check_update">Check for updates</button> <span id="update-result"></span></span>
     </header>
     <nav id="tabs">
       <button data-tab="chat" class="active" data-i18n="tab_chat">Chat</button>
@@ -154,6 +155,10 @@
           <button type="submit" data-i18n="pairing">Show pairing code</button>
           <span id="pairing-code"></span>
         </form>
+        <form id="tg-poll">
+          <button type="submit" data-i18n="poll_tg">Poll Telegram commands</button>
+        </form>
+        <pre id="tg-poll-result"></pre>
       </section>
 
       <section data-panel="catalog" hidden>
@@ -163,6 +168,11 @@
           <button type="submit" data-i18n="scan">Scan</button>
         </form>
         <pre id="catalog-result"></pre>
+        <form id="skill-invoke">
+          <input id="sk-name" placeholder="Skill folder name" required />
+          <button type="submit" data-i18n="invoke_skill">Invoke skill</button>
+        </form>
+        <pre id="skill-result"></pre>
       </section>
 
       <section data-panel="usage" hidden>
